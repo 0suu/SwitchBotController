@@ -1,8 +1,9 @@
 // src/renderer/src/components/__tests__/SettingsScreen.test.tsx
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
+import devices from "@store/slices/deviceSlice";
 import settingsReducer from '@store/slices/settingsSlice'; // Using path alias
 import { SettingsScreen } from '../SettingsScreen'; // Relative path to component
 
@@ -17,7 +18,7 @@ const createTestStore = () => {
   return configureStore({
     reducer: {
       settings: settingsReducer,
-      // devices: deviceReducer, // Add if SettingsScreen interacts with device state
+      devices,
     },
     // Preload state if needed for specific tests
     // preloadedState: { settings: { apiToken: 'test-token' } }
@@ -41,8 +42,20 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('heading', { name: /Settings/i, level: 4 })).toBeInTheDocument();
   });
 
-  // Add more tests:
-  // - Input fields render
-  // - Buttons render
-  // - Interaction tests (typing, clicking) - may require more setup for async thunks
+  it("preserves unfinished credential edits and rejects invalid polling values", () => {
+    const store = createTestStore();
+    render(<Provider store={store}><SettingsScreen /></Provider>);
+    const input = screen.getByLabelText("Open Token");
+    fireEvent.change(input, { target: { value: "pending" } });
+    const interval = screen.getByRole("spinbutton");
+    const save = screen.getByRole("button", { name: "Save" });
+    for (const value of ["", "-1", "3000000", "1.5"]) {
+      fireEvent.change(interval, { target: { value } });
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(interval, { target: { value: "180" } });
+    fireEvent.click(save);
+    expect(store.getState().settings.pollingIntervalSeconds).toBe(180);
+    expect(input).toHaveValue("pending");
+  });
 });

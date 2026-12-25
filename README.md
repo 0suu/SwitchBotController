@@ -24,7 +24,7 @@ Electron デスクトップクライアントで SwitchBot Cloud API を操作�
 
 ## 対応デバイス一覧
 
-公式 SwitchBot API ドキュメント（`SwitchBotApiDocuments.md`）に記載されているデバイスと、本アプリにおける対応状況（`〇` / `△` / `?` / `×`）の一覧は、[Device Support Matrix / 対応デバイス一覧](DEVICE_SUPPORT_MATRIX.md) を参照してください。
+[公式 API 仕様](https://github.com/OpenWonderLabs/SwitchBotAPI) とアプリの対応状況は[対応デバイス一覧](DEVICE_SUPPORT_MATRIX.md)で確認できます。
 
 ## アプリの使い方（エンドユーザー向け）
 1. SwitchBot 公式モバイルアプリから Cloud API の **Open Token** と **Secret Key** を取得します。  
@@ -37,7 +37,8 @@ Electron デスクトップクライアントで SwitchBot Cloud API を操作�
    - 検証に成功すると、認証情報がローカルに保存され、アプリから SwitchBot Cloud API にアクセスできるようになります。
    - `Clear Stored Credentials` で保存済みの認証情報を削除できます。
 5. 必要に応じて以下を設定します。
-   - **Polling Interval**：物理デバイスのステータスを定期的に取得する間隔（秒）。`0` にするとポーリングを無効化。
+   - **Polling Interval**：対象機器の状態を取得する間隔を秒単位で指定します。`0` は定期更新を停止します。初回取得・手動更新・操作後の確認は行います。
+   - ウィンドウが非表示の間は定期取得を休止します。表示中は1日10,000回の上限に対し、定期更新分を約7,000回以内に抑えるよう台数に応じて間隔を調整します（最短60秒）。設定画面に実際の間隔と推定回数が表示されます。手動操作や他のアプリの通信は推定に含みません。
    - **Theme**：`Light` / `Dark` / `Follow System`（OS のテーマに追従）。
    - **Language**：`English` / `Japanese`。
 6. `Devices` タブを開きます。
@@ -114,8 +115,9 @@ Cloudflare Pages 上の preview branch 名を `ref` と分けたい場合は、`
 - `src/api/` … SwitchBot API の型定義とラッパー。
 
 ## セキュリティ
-`electron-store` で API トークンとシークレットを保存しています。  
-暗号化されずローカルに保存されます。
+APIトークンとシークレットは検証後にElectronの `safeStorage` で暗号化し、この端末に保存します。旧版の設定に両方の値がある場合は、初回読み込み時に自動移行します。OSの保護機能が使用できない場合は移行前のデータを残し、新たな平文保存は行いません。OSのキーチェーンを確認して再試行してください。
+
+旧版では移行後の認証情報を読み込めないため、ダウングレード時は再入力が必要です。以前のバックアップや旧アプリの設定ファイルは自動削除されません。
 
 ## ライセンス
 ISC License

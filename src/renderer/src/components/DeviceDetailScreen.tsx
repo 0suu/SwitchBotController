@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
@@ -19,17 +19,17 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import { AppDispatch, RootState } from "../store/store";
 import {
   fetchDeviceStatus,
-  selectSelectedDeviceStatus,
-  selectSelectedDeviceIsLoading,
-  selectSelectedDeviceError,
-  clearSelectedDeviceStatus,
   selectDeviceByIdFromList,
+  selectDeviceStatusById,
+  selectDeviceStatusMetadataById,
+  setSelectedDeviceId,
   clearDeviceCommandError,
   setSelectedDeviceError,
 } from "../store/slices/deviceSlice";
 import { selectIsTokenValidated } from "../store/slices/settingsSlice";
 import { DeviceControls, getConfirmCommandStorageKey } from "./DeviceControls";
 import { useTranslation } from "../useTranslation";
+import { getStatusFieldsForDevice, supportsDeviceStatus, supportsOnOffConfirmation } from "../deviceDefinitions";
 
 interface DeviceDetailScreenProps {
   deviceId: string | null;
@@ -40,64 +40,128 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
   const dispatch: AppDispatch = useDispatch();
   const { t } = useTranslation();
   const deviceDetails = useSelector((state: RootState) => deviceId ? selectDeviceByIdFromList(state, deviceId) : null);
-  const status = useSelector(selectSelectedDeviceStatus);
-  const isLoadingStatus = useSelector(selectSelectedDeviceIsLoading);
-  const statusError = useSelector(selectSelectedDeviceError);
+  const status = useSelector((state: RootState) => deviceId ? selectDeviceStatusById(state, deviceId) : undefined);
+  const statusMetadata = useSelector((state: RootState) => deviceId ? selectDeviceStatusMetadataById(state, deviceId) : undefined);
+  const isLoadingStatus = useSelector((state: RootState) => !!(deviceId && state.devices.statusRequestIds[deviceId]));
+  const statusError = statusMetadata?.lastError || null;
   const isTokenValid = useSelector(selectIsTokenValidated);
-  const isVirtualRemote = deviceDetails ? (deviceDetails as any).isInfraredRemote : false;
-  const [confirmOnOffPressActions, setConfirmOnOffPressActions] = useState(false);
-  const deviceTypeKey = useMemo(() => {
-    const rawType = deviceDetails?.deviceType || (deviceDetails as any)?.remoteType || "";
-    return rawType.toLowerCase();
-  }, [deviceDetails]);
-  const supportsConfirmToggle = !!deviceDetails && !isVirtualRemote && (deviceTypeKey === "bot" || deviceTypeKey.includes("plug"));
+  const isVirtualRemote = deviceDetails ? !!(deviceDetails as any).isInfraredRemote : false;
+  const canFetchStatus = !!deviceDetails && supportsDeviceStatus(deviceDetails.deviceType, isVirtualRemote) &&
+    (deviceDetails as any).enableCloudService !== false;
+  const [confirmationPreference, setConfirmationPreference] = useState<{
+    deviceId: string | null;
+    enabled: boolean;
+    loaded: boolean;
+    saving: boolean;
+    error: "load" | "save" | null;
+  }>({ deviceId: null, enabled: true, loaded: false, saving: false, error: null });
+  const currentDeviceIdRef = useRef(deviceId);
+  currentDeviceIdRef.current = deviceId;
+  const fields = isVirtualRemote ? [] : getStatusFieldsForDevice(deviceDetails?.deviceType);
+  const supportsConfirmToggle = !!deviceDetails && supportsOnOffConfirmation(deviceDetails.deviceType, isVirtualRemote);
+  const confirmationSettingReady =
+    confirmationPreference.deviceId === deviceId && confirmationPreference.loaded;
+  const confirmOnOffPressActions = confirmationSettingReady
+    ? confirmationPreference.enabled
+    : true;
 
   useEffect(() => {
-    if (deviceId && isTokenValid && !isVirtualRemote) {
+    dispatch(setSelectedDeviceId(deviceId));
+    if (deviceId && isTokenValid && canFetchStatus) {
       dispatch(fetchDeviceStatus(deviceId));
       dispatch(clearDeviceCommandError(deviceId));
     } else if (!isTokenValid && deviceId) {
       dispatch(setSelectedDeviceError({ deviceId, error: t("API Credentials not validated.") }));
     }
     return () => {
-      dispatch(clearSelectedDeviceStatus());
+      dispatch(setSelectedDeviceId(null));
       if (deviceId) dispatch(clearDeviceCommandError(deviceId));
     };
-  }, [dispatch, deviceId, isTokenValid, isVirtualRemote, t]);
+  }, [dispatch, deviceId, isTokenValid, canFetchStatus, t]);
 
   useEffect(() => {
     let isActive = true;
+    if (!deviceId || !supportsConfirmToggle) {
+      setConfirmationPreference({
+        deviceId: null,
+        enabled: true,
+        loaded: false,
+        saving: false,
+        error: null,
+      });
+      return () => { isActive = false; };
+    }
+
+    setConfirmationPreference({
+      deviceId,
+      enabled: true,
+      loaded: false,
+      saving: false,
+      error: null,
+    });
     const loadConfirmationSetting = async () => {
-      if (!deviceId) {
-        setConfirmOnOffPressActions(false);
-        return;
-      }
       try {
         const stored = await window.electronStore.get(getConfirmCommandStorageKey(deviceId));
         if (!isActive) return;
-        setConfirmOnOffPressActions(typeof stored === "boolean" ? stored : false);
+        setConfirmationPreference({
+          deviceId,
+          enabled: typeof stored === "boolean" ? stored : false,
+          loaded: true,
+          saving: false,
+          error: null,
+        });
       } catch (error) {
         console.error("Failed to load confirmation setting:", error);
-        if (isActive) setConfirmOnOffPressActions(false);
+        if (isActive) {
+          setConfirmationPreference({
+            deviceId,
+            enabled: true,
+            loaded: true,
+            saving: false,
+            error: "load",
+          });
+        }
       }
     };
-    loadConfirmationSetting();
+    void loadConfirmationSetting();
     return () => {
       isActive = false;
     };
-  }, [deviceId]);
+  }, [deviceId, supportsConfirmToggle]);
 
   const handleRefreshStatus = () => {
-    if (deviceId && isTokenValid && !isVirtualRemote) dispatch(fetchDeviceStatus(deviceId));
+    if (deviceId && isTokenValid && canFetchStatus) dispatch(fetchDeviceStatus(deviceId));
   };
 
   const handleConfirmToggleChange = async (_event: React.ChangeEvent<HTMLInputElement>, checked: boolean) => {
-    setConfirmOnOffPressActions(checked);
-    if (!deviceId) return;
+    if (!deviceId || !confirmationSettingReady || confirmationPreference.saving) return;
+    const targetDeviceId = deviceId;
+    setConfirmationPreference((current) => ({ ...current, saving: true, error: null }));
     try {
-      await window.electronStore.set(getConfirmCommandStorageKey(deviceId), checked);
+      const result = await window.electronStore.set(
+        getConfirmCommandStorageKey(targetDeviceId),
+        checked
+      );
+      if (result && !result.success) {
+        throw new Error(result.error || "Failed to save confirmation setting");
+      }
+      if (currentDeviceIdRef.current !== targetDeviceId) return;
+      setConfirmationPreference({
+        deviceId: targetDeviceId,
+        enabled: checked,
+        loaded: true,
+        saving: false,
+        error: null,
+      });
     } catch (error) {
       console.error("Failed to save confirmation setting:", error);
+      if (currentDeviceIdRef.current === targetDeviceId) {
+        setConfirmationPreference((current) => ({
+          ...current,
+          saving: false,
+          error: "save",
+        }));
+      }
     }
   };
 
@@ -131,7 +195,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
           variant="outlined"
           startIcon={<RefreshIcon />}
           onClick={handleRefreshStatus}
-          disabled={isLoadingStatus || !isTokenValid || isVirtualRemote}
+          disabled={isLoadingStatus || !isTokenValid || !canFetchStatus}
         >
           {t("Refresh Status")}
         </Button>
@@ -150,6 +214,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
                   <Switch
                     checked={confirmOnOffPressActions}
                     onChange={handleConfirmToggleChange}
+                    disabled={!confirmationSettingReady || confirmationPreference.saving}
                     inputProps={{ "aria-label": t("Confirm on/off/press actions") }}
                   />
                 )}
@@ -158,6 +223,15 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 1.5 }}>
                 {t("Show confirmation dialog before executing on/off/press actions.")}
               </Typography>
+              {confirmationPreference.error && (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                  {t(
+                    confirmationPreference.error === "load"
+                      ? "Confirmation setting could not be loaded. Commands will require confirmation."
+                      : "Confirmation setting could not be saved. The previous setting is still active."
+                  )}
+                </Alert>
+              )}
             </Box>
           )}
           <DeviceControls
@@ -165,7 +239,11 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
             status={status}
             showCustomCommands
             showChildLockControls
-            confirmOnOffPressActions={supportsConfirmToggle ? confirmOnOffPressActions : false}
+            confirmOnOffPressActions={supportsConfirmToggle ? confirmOnOffPressActions : undefined}
+            confirmationSettingReady={
+              !supportsConfirmToggle ||
+              (confirmationSettingReady && !confirmationPreference.saving)
+            }
           />
         </Paper>
       )}
@@ -175,9 +253,9 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
         {t("Device Status")}
       </Typography>
 
-      {isVirtualRemote && (
+      {!canFetchStatus && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {t("Status API is not available for virtual infrared remotes. Use the controls above to send commands.")}
+          {t("Status API is not available for this device type.")}
         </Alert>
       )}
 
@@ -189,27 +267,36 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
       )}
 
       {!isVirtualRemote && statusError && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {t("Error fetching status:")} {statusError}
+        <Alert severity={status ? "warning" : "error"} sx={{ mb: 2 }}>
+          {t(status ? "Showing the last successful status because the latest update failed." : "Error fetching status:")} {t(statusError)}
+          {statusMetadata?.lastFetched && (
+            <Typography variant="caption" display="block">
+              {t("Last successful update:")} {new Date(statusMetadata.lastFetched).toLocaleString()}
+            </Typography>
+          )}
         </Alert>
       )}
 
-      {!isVirtualRemote && !isLoadingStatus && !statusError && status && (
+      {canFetchStatus && !isLoadingStatus && status && (
         <Grid container spacing={2}>
-          {Object.entries(status).map(([key, value]) => (
+          {Object.entries(status).map(([key, value]) => {
+            const field = fields.find(item => item.key === key);
+            const formatted = field?.formatter ? field.formatter(value, status) : value;
+            return (
             <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
               <Card variant="outlined" sx={{ height: "100%", borderRadius: 3 }}>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary" textTransform="uppercase" fontWeight="bold">
-                    {key}
+                    {t(field?.label ?? key)}
                   </Typography>
-                  <Typography variant="h6" sx={{ mt: 1 }}>
-                    {String(value)}
+                  <Typography variant="h6" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+                    {typeof formatted === "object" ? JSON.stringify(formatted) : t(String(formatted ?? "—"))}
                   </Typography>
                 </CardContent>
               </Card>
             </Grid>
-          ))}
+            );
+          })}
         </Grid>
       )}
     </Container>

@@ -83,7 +83,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   const [nightLightSceneSelection, setNightLightSceneSelection] = useState<string>(
     assignedNightLightSceneId || ""
   );
-  const [requestedScenes, setRequestedScenes] = useState(false);
+  const sessionGeneration = useSelector((state: RootState) => state.scenes.sessionGeneration);
 
   useEffect(() => {
     setNightLightSceneSelection(assignedNightLightSceneId || "");
@@ -91,17 +91,8 @@ export const LightControls: React.FC<DeviceControlProps> = ({
 
   useEffect(() => {
     if (!isCeilingLight || !isTokenValid) return;
-    if (scenes.length > 0 || scenesLoading || requestedScenes) return;
-    setRequestedScenes(true);
     dispatch(fetchScenes());
-  }, [
-    dispatch,
-    scenes.length,
-    isCeilingLight,
-    isTokenValid,
-    requestedScenes,
-    scenesLoading,
-  ]);
+  }, [dispatch, isCeilingLight, isTokenValid, sessionGeneration]);
 
   const nightLightScene = useMemo(
     () => scenes.find((scene) => scene.sceneId === assignedNightLightSceneId) || null,
@@ -119,6 +110,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
     !isTokenValid ||
     scenesLoading ||
     (!hasScenes && !assignedNightLightSceneId && nightLightSceneSelection === "") ||
+    (nightLightSceneSelection !== "" && !scenes.some(scene => scene.sceneId === nightLightSceneSelection)) ||
     !nightLightSelectionChanged;
   const nightLightInfoText = nightLightScene
     ? `${t("Assigned scene")}: ${nightLightScene.sceneName || t("Unnamed Scene")}`
@@ -134,6 +126,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   };
 
   const handleSaveNightLightScene = () => {
+    if (nightLightSaveDisabled) return;
     dispatch(
       setNightLightSceneForDevice({
         deviceId: device.deviceId,
@@ -143,8 +136,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   };
 
   const handleRefreshScenes = () => {
-    setRequestedScenes(true);
-    dispatch(fetchScenes());
+    dispatch(fetchScenes({ force: true }));
   };
 
   const gridColumns = dense ? 2 : 3;

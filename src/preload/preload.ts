@@ -10,6 +10,9 @@ export interface ElectronStoreAPI {
 
 // Define the SwitchBot API structure
 export interface SwitchBotBridgeAPI {
+  hasCredentials: () => Promise<boolean>;
+  validateCredentials: (pair: { token: string; secret: string }) => Promise<import("../api/responses").ApiReply>;
+  clearCredentials: () => Promise<{ success: boolean; error?: string }>;
   getDevices: () => Promise<any>;
   getDeviceStatus: (deviceId: string) => Promise<any>;
   sendCommand: (deviceId: string, command: string, parameter?: any, commandType?: "command" | "customize") => Promise<any>;
@@ -26,9 +29,12 @@ const electronStoreApi: ElectronStoreAPI = {
 
 // Implement the SwitchBot API bridge
 const switchBotBridgeApi: SwitchBotBridgeAPI = {
+  hasCredentials: () => ipcRenderer.invoke("credentials-present"),
+  validateCredentials: pair => ipcRenderer.invoke("credentials-validate", pair),
+  clearCredentials: () => ipcRenderer.invoke("credentials-clear"),
   getDevices: () => ipcRenderer.invoke("switchbot-api-get-devices"),
   getDeviceStatus: (deviceId) => ipcRenderer.invoke("switchbot-api-get-device-status", deviceId),
-  sendCommand: (deviceId, command, parameter, commandType) => 
+  sendCommand: (deviceId, command, parameter, commandType) =>
     ipcRenderer.invoke("switchbot-api-send-command", deviceId, command, parameter, commandType),
   getScenes: () => ipcRenderer.invoke("switchbot-api-get-scenes"),
   executeScene: (sceneId) => ipcRenderer.invoke("switchbot-api-execute-scene", sceneId),

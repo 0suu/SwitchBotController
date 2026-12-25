@@ -116,6 +116,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
   } | null>(null);
 
   const needsStoredConfirmation =
+    confirmationSettingReadyProp === undefined &&
     typeof confirmOnOffPressActions !== "boolean" &&
     !isInfraredRemote &&
     definition?.requiresOnOffConfirmation === true;

@@ -17,11 +17,11 @@ import {
   selectDevicesLoading,
   selectDevicesError,
   setError,
-  selectDeviceStatusMap,
+  pollAllDeviceStatuses,
   setDeviceOrder,
   selectDeviceOrder,
 } from "../store/slices/deviceSlice";
-import { selectIsTokenValidated, selectApiToken } from "../store/slices/settingsSlice";
+import { selectIsTokenValidated, selectHasCredentials } from "../store/slices/settingsSlice";
 import { DeviceCard } from "./DeviceCard";
 import { shouldHideDevice } from "../deviceDefinitions";
 import { useTranslation } from "../useTranslation";
@@ -57,12 +57,11 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const dispatch: AppDispatch = useDispatch();
   const { t } = useTranslation();
   const devices = useSelector(selectAllDevices);
-  const statusMap = useSelector(selectDeviceStatusMap);
   const deviceOrder = useSelector(selectDeviceOrder);
   const isLoading = useSelector(selectDevicesLoading);
   const error = useSelector(selectDevicesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
-  const apiTokenSet = useSelector(selectApiToken);
+  const apiTokenSet = useSelector(selectHasCredentials);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -131,7 +130,10 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
 
   const handleRefresh = () => {
     if (isTokenValid && apiTokenSet) {
-      dispatch(fetchDevices());
+      void dispatch(fetchDevices())
+        .unwrap()
+        .then(() => dispatch(pollAllDeviceStatuses()))
+        .catch(() => undefined);
     } else {
       dispatch(setError(t("Cannot refresh. API credentials are not valid or not set.")));
     }
@@ -365,8 +367,8 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
                   )}
                   <DeviceCard
                     device={device}
-                    status={statusMap[device.deviceId]}
                     onSelect={onDeviceSelect}
+                    isReordering={isReorderMode}
                   />
                 </Box>
               </motion.div>

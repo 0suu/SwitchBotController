@@ -10,12 +10,9 @@ import Alert from "@mui/material/Alert";
 import Paper from "@mui/material/Paper";
 import MenuItem from "@mui/material/MenuItem";
 
-import { AppDispatch } from "../store/store"; // Adjust path
+import { AppDispatch, RootState } from "../store/store"; // Adjust path
 import {
-  loadApiCredentials,
-  selectApiToken,
-  selectApiSecret,
-  selectIsTokenValidated,
+  testApiCredentials,
   selectValidationMessage,
   selectPollingInterval,
   setPollingInterval,
@@ -26,24 +23,30 @@ import {
   selectTheme,
   setTheme,
 } from "../store/slices/settingsSlice"; // Adjust path
+import {
+  estimateDailyPollingRequests, getEffectivePollingIntervalSeconds, getPollTargets, isValidPollingInterval,
+  MAX_DAILY_API_REQUESTS
+} from "../devicePolling";
+import { isMockMode } from "../../../appMode";
 import { useTranslation } from "../useTranslation";
 
 export const SettingsScreen: React.FC = () => {
   const dispatch: AppDispatch = useDispatch();
   const { t } = useTranslation();
 
-  const storedToken = useSelector(selectApiToken);
-  const storedSecret = useSelector(selectApiSecret);
-  const isTokenCurrentlyValid = useSelector(selectIsTokenValidated);
+  const { authBusy: isLoading, validationError, hasCredentials } = useSelector((state: RootState) => state.settings);
   const validationMsg = useSelector(selectValidationMessage);
   const pollingInterval = useSelector(selectPollingInterval);
   const language = useSelector(selectLanguage);
   const themeSetting = useSelector(selectTheme);
 
-  const [tokenInput, setTokenInput] = useState(storedToken || "");
-  const [secretInput, setSecretInput] = useState(storedSecret || "");
-  const [isLoading, setIsLoading] = useState(false);
-  const [pollingInput, setPollingInput] = useState(pollingInterval);
+  const [tokenInput, setTokenInput] = useState("");
+  const [secretInput, setSecretInput] = useState("");
+  const [pollingInput, setPollingInput] = useState(String(pollingInterval));
+  const canSaveInterval = pollingInput.trim() !== "" && isValidPollingInterval(Number(pollingInput));
+  const pollCount = useSelector((state: RootState) => getPollTargets(state.devices.devices).length);
+  const effectiveInterval = getEffectivePollingIntervalSeconds(Number(pollingInput), pollCount);
+  const estimate = estimateDailyPollingRequests(pollCount, effectiveInterval);
   const [updateCheckStatus, setUpdateCheckStatus] = useState<"idle" | "checking" | "none" | "error">("idle");
 
   // Listen for update-not-available / update-available to update the check button status
@@ -65,37 +68,21 @@ export const SettingsScreen: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    // Load credentials from store when component mounts
-    dispatch(loadApiCredentials());
-  }, [dispatch]);
-
-  useEffect(() => {
-    // Update local state if store changes (e.g. after loading)
-    setTokenInput(storedToken || "");
-    setSecretInput(storedSecret || "");
-    setPollingInput(pollingInterval);
-  }, [storedToken, storedSecret, pollingInterval]);
+  useEffect(() => setPollingInput(String(pollingInterval)), [pollingInterval]);
 
   const handleValidateAndSave = async () => {
-    if (!tokenInput.trim() || !secretInput.trim()) {
-      dispatch({ type: "settings/setValidationMessage", payload: t("Token and Secret cannot be empty.") });
-      return;
+    if (!tokenInput.trim() || !secretInput.trim()) return;
+    if (await dispatch(validateAndSaveApiCredentials({ token: tokenInput, secret: secretInput }))) {
+      setTokenInput("");
+      setSecretInput("");
     }
-    setIsLoading(true);
-    await dispatch(validateAndSaveApiCredentials({ token: tokenInput, secret: secretInput }));
-    setIsLoading(false);
   };
 
-  const handleClear = () => {
-    dispatch(clearApiCredentials());
-    setTokenInput("");
-    setSecretInput("");
-  };
-
-  const handleSavePolling = () => {
-    if (pollingInput < 0 || Number.isNaN(pollingInput)) return;
-    dispatch(setPollingInterval(Math.max(0, Math.round(pollingInput))));
+  const handleClear = async () => {
+    if (await dispatch(clearApiCredentials())) {
+      setTokenInput("");
+      setSecretInput("");
+    }
   };
 
   return (
@@ -104,7 +91,7 @@ export const SettingsScreen: React.FC = () => {
         {t("Settings Title")}
       </Typography>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3, maxWidth: 640 }}>
-        <Paper elevation={1} sx={{ p: 2 }}>
+        {isMockMode ? <Alert severity="info">{t("Demo mode")}</Alert> : <Paper elevation={1} sx={{ p: 2 }}>
           <Typography variant="h6" gutterBottom>
             {t("SwitchBot Cloud Credentials")}
           </Typography>
@@ -123,6 +110,7 @@ export const SettingsScreen: React.FC = () => {
             <TextField
               label={t("Open Token")}
               variant="outlined"
+              type="password"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               fullWidth
@@ -143,31 +131,28 @@ export const SettingsScreen: React.FC = () => {
             />
             {validationMsg && (
               <Alert
-                severity={
-                  isTokenCurrentlyValid
-                    ? "success"
-                    : validationMsg.startsWith("Error") || validationMsg.startsWith("Validation failed")
-                    ? "error"
-                    : "info"
-                }
+                severity={validationError ? "error" : "success"}
                 sx={{ mt: 1 }}
               >
-                {validationMsg}
+                {t(validationMsg)}
               </Alert>
             )}
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", mt: 1 }}>
               <Button
                 variant="contained"
                 onClick={handleValidateAndSave}
-                disabled={isLoading || !tokenInput || !secretInput}
+                disabled={isLoading || !tokenInput.trim() || !secretInput.trim()}
               >
                 {t("Validate and Save")}
               </Button>
+              {hasCredentials && <Button disabled={isLoading} onClick={() => dispatch(testApiCredentials())}>
+                {t("Test saved connection")}
+              </Button>}
               <Button
                 variant="outlined"
                 color="warning"
                 onClick={handleClear}
-                disabled={isLoading}
+                disabled={isLoading || !hasCredentials}
               >
                 {t("Clear Stored Credentials")}
               </Button>
@@ -177,7 +162,7 @@ export const SettingsScreen: React.FC = () => {
               {t("Tip: The credentials you enter here will only be saved if validation succeeds.")}
             </Typography>
           </Box>
-        </Paper>
+        </Paper>}
 
         <Paper elevation={1} sx={{ p: 2 }}>
           <Typography variant="h6" gutterBottom>
@@ -186,20 +171,31 @@ export const SettingsScreen: React.FC = () => {
           <Typography variant="body2" color="text.secondary" gutterBottom>
             {t("Polling description")}
           </Typography>
+          {canSaveInterval && pollCount > 0 && (
+            <Alert severity={effectiveInterval > Number(pollingInput) ? "warning" : "info"}>
+              {effectiveInterval === 0 ? t("Only refresh on startup and by request") :
+                t("Polling estimate").replace("{count}", String(pollCount))
+                  .replace("{seconds}", String(effectiveInterval))
+                  .replace("{daily}", estimate.toLocaleString(language))
+                  .replace("{max}", MAX_DAILY_API_REQUESTS.toLocaleString(language))}
+            </Alert>
+          )}
           <Box sx={{ display: "flex", gap: 1, alignItems: "center", maxWidth: 320, mt: 1 }}>
             <TextField
               label={t("Interval (sec)")}
               type="number"
               size="small"
               value={pollingInput}
-              onChange={(e) => setPollingInput(Number(e.target.value))}
-              inputProps={{ min: 0, step: 5 }}
+              onChange={(e) => setPollingInput(e.target.value)}
+              error={!canSaveInterval}
+              helperText={!canSaveInterval && t("Enter 0–86400 whole seconds")}
+              inputProps={{ min: 0, max: 86400, step: 1 }}
               sx={{ flex: 1 }}
             />
             <Button
               variant="outlined"
-              disabled={pollingInput < 0 || Number.isNaN(pollingInput)}
-              onClick={handleSavePolling}
+              disabled={!canSaveInterval}
+              onClick={() => dispatch(setPollingInterval(Number(pollingInput)))}
             >
               {t("Save")}
             </Button>

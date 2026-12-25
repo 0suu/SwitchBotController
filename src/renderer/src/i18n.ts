@@ -76,7 +76,7 @@ const en: Dictionary = {
   "On the SwitchBot mobile app instructions":
     "On the SwitchBot mobile app: go to Profile → Preferences → About, tap the app version 10 times to show Developer Options, then tap Get Token to obtain your token and secret.",
   "Credentials storage note":
-    "Your credentials are stored locally on this computer using the app's local configuration store and are only used to communicate with SwitchBot cloud APIs.",
+    "Credentials are encrypted on this computer using your operating system. Saved values are never displayed.",
   "Open Token": "Open Token",
   "Secret Key": "Secret Key",
   "Copy the Open Token from the SwitchBot mobile app and paste it here.":
@@ -170,6 +170,10 @@ const en: Dictionary = {
   "Executing...": "Executing...",
   "Scene executed successfully.": "Scene executed successfully.",
   "Unnamed Scene": "Unnamed Scene",
+  "Polling estimate": "{count} devices, every {seconds}s. Scheduled updates will use about {daily} of {max} daily requests.",
+  "Only refresh on startup and by request": "Periodic updates are off. You can still refresh manually.",
+  "Enter 0–86400 whole seconds": "Enter a whole number of seconds from 0 to 86400.",
+  "Demo mode": "Demo mode. No real devices or accounts are connected.",
 };
 
 const ja: Dictionary = {
@@ -244,7 +248,7 @@ const ja: Dictionary = {
   "On the SwitchBot mobile app instructions":
     "SwitchBot モバイルアプリで「プロフィール → 設定 → 概要」を開き、バージョンを 10 回タップして「開発者向けオプション」を表示し、「トークンを取得」からトークンとシークレットを取得してください。",
   "Credentials storage note":
-    "認証情報はこの PC 上のローカルストアに保存され、SwitchBot クラウド API との通信のみに使用されます。",
+    "認証情報はOSの機能で暗号化してこの端末に保存します。保存済みの値は表示しません。",
   "Open Token": "Open トークン",
   "Secret Key": "シークレットキー",
   "Copy the Open Token from the SwitchBot mobile app and paste it here.":
@@ -337,6 +341,49 @@ const ja: Dictionary = {
   "Executing...": "実行中...",
   "Scene executed successfully.": "シーンを実行しました。",
   "Unnamed Scene": "名称未設定のシーン",
+  "Unknown device type": "不明な機種",
+  "Status update failed": "更新に失敗しました。前回の取得値です",
+  "Controls": "操作",
+  "Device Status": "機器の状態",
+  "Status API is not available for this device type.": "この機種では状態を取得できません。",
+  "Last successful update:": "最終取得日時",
+  "Manage and control your SwitchBot devices": "SwitchBotデバイスの状態を確認・操作できます。",
+  "Demo mode": "デモモードです。機器やアカウントには接続しません。",
+  "Test saved connection": "保存済みの接続を確認",
+  "Only refresh on startup and by request": "起動時と手動更新時のみ状態を取得します。",
+  "Polling estimate": "対象は{count}台です。操作用の余裕を確保するため、実際の更新間隔は{seconds}秒です。定期取得だけで1日約{daily}回を使用します（上限{max}回）。",
+  "Enter 0–86400 whole seconds": "0～86400の整数を入力してください。",
+  "Command type": "コマンドの種類",
+  "For customized infrared buttons, set command type to customize.": "赤外線のカスタムボタンを使う場合はcustomizeを指定してください。",
+  "Enter a value within the allowed range.": "範囲内の値を入力してください。",
+  "Choose a valid option.": "選択肢から選んでください。",
+  "Enter a value before sending this command.": "実行する前に値を入力してください。",
+  "Enter valid JSON before sending this command.": "正しいJSON形式で入力してください。",
+  "Enter all required keypad details before sending.": "暗証番号の登録に必要な項目を入力してください。",
+  "Enter a keypad passcode ID before deleting.": "削除する暗証番号のIDを入力してください。",
+  "Enter a 6 to 12 digit keypad passcode.": "暗証番号は6〜12桁の数字で入力してください。",
+  "Enter valid 10 digit start and end times for this passcode.": "有効期間の開始と終了を10桁のUNIX時刻で入力してください。",
+  "Credentials cleared": "保存済みの認証情報を削除しました。",
+  "Credentials validated": "接続を確認しました。",
+  "Cannot save protected credentials": "OSの保護機能で認証情報を保存できませんでした。",
+  "Cannot clear saved credentials": "保存済みの認証情報を削除できませんでした。",
+  "Cannot access protected credentials": "保存済みの認証情報を読み込めませんでした。OSのキーチェーンを確認してください。",
+  "API rate limit reached": "APIの利用が制限されています。しばらくしてから再試行してください。",
+  "Check credentials or daily API quota": "認証情報またはAPIの日次上限を確認してください。",
+  "Cannot reach SwitchBot": "SwitchBotに接続できません。通信環境を確認してください。",
+  "Command outcome unknown. Check device before retrying.": "操作結果を確認できません。再試行する前に実機の状態を確認してください。",
+  "Invalid device list": "機器一覧の受信データが不正です。",
+  "Invalid device status": "機器の状態を読み取れません。",
+  "Invalid scene list": "シーン一覧を読み取れません。",
+  "Unsupported demo command": "この操作はデモでは再現できません。",
+  "Validation failed": "接続の確認に失敗しました。",
+  "Retry": "再試行",
+  "Confirmation setting could not be loaded. Commands will require confirmation.": "設定の読み込みに失敗しました。操作の前に確認を求めます。",
+  "Confirmation setting could not be saved. The previous setting is still active.": "設定を保存できませんでした。前回の設定を維持します。",
+  "Showing the last successful status because the latest update failed.": "状態の更新に失敗したため、前回取得した値を表示しています。",
+  "Create Key": "暗証番号を登録",
+  "Delete Key": "暗証番号を削除",
+  "Night Latch Unlock": "ナイトラッチを解錠",
 };
 
 const dictionaries: Record<Language, Dictionary> = {
