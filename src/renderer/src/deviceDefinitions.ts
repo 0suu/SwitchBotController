@@ -178,6 +178,12 @@ const tempHumidityFields: DeviceStatusField[] = [
   },
 ];
 
+const powerCommands: DeviceCommandDefinition[] = [
+  { label: "Turn On", command: COMMAND_TURN_ON },
+  { label: "Turn Off", command: COMMAND_TURN_OFF },
+  { label: "Toggle", command: COMMAND_TOGGLE },
+];
+
 const keyManagementCommands: DeviceCommandDefinition[] = [
   {
     label: "Create Key",
@@ -435,11 +441,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
-    commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
-    ],
+    commands: powerCommands,
     statusFields: [
       { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
@@ -457,11 +459,7 @@ const definitions: DeviceDefinition[] = [
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
-    commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
-    ],
+    commands: powerCommands,
     statusFields: [
       { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
@@ -478,11 +476,7 @@ const definitions: DeviceDefinition[] = [
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
-    commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
-    ],
+    commands: powerCommands,
     statusFields: [
       { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
@@ -500,11 +494,7 @@ const definitions: DeviceDefinition[] = [
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
-    commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
-    ],
+    commands: powerCommands,
     statusFields: [
       { key: "power", label: "Power" },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
@@ -521,11 +511,7 @@ const definitions: DeviceDefinition[] = [
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
-    commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
-    ],
+    commands: powerCommands,
     statusFields: [
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       { key: "weight", label: "Daily Power" },
@@ -539,9 +525,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.relaySwitchSingle,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       {
         label: "Set Mode",
         command: COMMAND_SET_MODE,
@@ -571,9 +555,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.relaySwitchSinglePm,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       {
         label: "Set Mode",
         command: COMMAND_SET_MODE,
@@ -1049,9 +1031,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "ceilingLight",
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 1, max: 100, defaultValue: 80 } },
       {
         label: "Color Temperature",
@@ -1073,9 +1053,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       {
         label: "Brightness",
         command: COMMAND_SET_BRIGHTNESS,
@@ -1118,9 +1096,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", placeholder: "R:G:B (0-255)" } },
@@ -1141,9 +1117,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       {
         label: "Brightness",
         command: COMMAND_SET_BRIGHTNESS,
@@ -1173,9 +1147,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 1, max: 100, defaultValue: 80 } },
       {
         label: "Color",
@@ -1294,9 +1266,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       {
         label: "Brightness",
         command: COMMAND_SET_BRIGHTNESS,
@@ -1388,9 +1358,7 @@ const definitions: DeviceDefinition[] = [
     matchers: [officialDeviceTypes.rgbNeonRope[0]],
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
@@ -1408,9 +1376,7 @@ const definitions: DeviceDefinition[] = [
     matchers: [officialDeviceTypes.rgbNeonRope[1]],
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
@@ -1429,9 +1395,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.rgbicwwStripLight,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
@@ -1451,9 +1415,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.rgbicwwLightBars,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
@@ -1479,9 +1441,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.permanentOutdoorLights,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
@@ -1501,9 +1461,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.rgbicwwCeilingLight,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Turn On Main Light", command: "turnOnMainLight" },
       { label: "Turn Off Main Light", command: "turnOffMainLight" },
       { label: "Turn On Color Light", command: "turnOnColorLight" },
@@ -1531,9 +1489,7 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.candleWarmer,
     supportsStatus: true,
     commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-      { label: "Toggle", command: COMMAND_TOGGLE },
+      ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
     ],
     statusFields: [
