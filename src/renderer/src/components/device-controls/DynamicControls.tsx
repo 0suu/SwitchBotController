@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -17,64 +17,156 @@ import {
   DEFAULT_PARAMETER,
 } from "../../constants/commandConstants";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
+import { useTranslation } from "../../useTranslation";
 
-export const DynamicControls: React.FC<DeviceControlProps> = ({
+interface DynamicControlsProps extends DeviceControlProps {
+  supplementalOnly?: boolean;
+}
+
+export const DynamicControls: React.FC<DynamicControlsProps> = ({
   device,
   sendCommand,
   controlsDisabled,
   dense,
+  supplementalOnly = false,
 }) => {
+  const { t } = useTranslation();
   const { definition, isHiddenByDefinition } = useDeviceType(device);
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  const isSensitiveCommand = (command: DeviceCommandDefinition) =>
+    command.sensitive === true;
+  const cmds = useMemo(() => {
+    const commands = definition?.commands || [];
+    return supplementalOnly
+      ? commands.filter((command) => command.supplemental)
+      : commands;
+  }, [definition, supplementalOnly]);
+  const hasDynamicControls = cmds.length > 0 && !isHiddenByDefinition;
+  const persistParameters = !cmds.some(isSensitiveCommand);
   const defaultDynamicParams = useMemo(() => {
     const defaults: Record<string, any> = {};
-    (definition?.commands || []).forEach((cmd) => {
+    cmds.forEach((cmd) => {
       const param = cmd.parameter;
-      if (!param) return;
+      if (!param || cmd.fixedParameter !== undefined) return;
+      const key = cmd.id ?? cmd.command;
       if (param.type === "range" && param.defaultValue !== undefined)
-        defaults[cmd.command] = param.defaultValue;
+        defaults[key] = param.defaultValue;
       if (param.type === "enum" && param.defaultValue !== undefined)
-        defaults[cmd.command] = param.defaultValue;
+        defaults[key] = param.defaultValue;
       if (param.type === "text" && param.defaultValue !== undefined)
-        defaults[cmd.command] = param.defaultValue;
+        defaults[key] = isSensitiveCommand(cmd) ? "" : param.defaultValue;
     });
     return defaults;
-  }, [definition]);
+  }, [cmds]);
   const [dynamicParams, setDynamicParams] = usePersistedDeviceControlState(
     device.deviceId,
     "dynamicControls",
-    defaultDynamicParams
+    defaultDynamicParams,
+    { persist: persistParameters, enabled: hasDynamicControls }
   );
   const maxControlWidth = dense ? 360 : 520;
 
-  const resolveParameterValue = (cmd: DeviceCommandDefinition) => {
+  const resolveParameterValue = (cmd: DeviceCommandDefinition):
+    | { valid: true; value: any }
+    | { valid: false; message: string } => {
+    if (cmd.fixedParameter !== undefined) {
+      return { valid: true, value: cmd.fixedParameter };
+    }
     const spec = cmd.parameter;
-    if (!spec || spec.type === "none") return DEFAULT_PARAMETER;
-    const raw = dynamicParams[cmd.command];
+    if (!spec || spec.type === "none") {
+      return { valid: true, value: DEFAULT_PARAMETER };
+    }
+    const key = cmd.id ?? cmd.command;
+    const raw = dynamicParams[key];
     if (spec.type === "range") {
       const numVal = Number(raw);
+      if (raw === "" || raw === null || !Number.isFinite(numVal) || numVal < spec.min || numVal > spec.max) {
+        return { valid: false, message: t("Enter a value within the allowed range.") };
+      }
       const mapped = spec.mapValue ? spec.mapValue(numVal) : numVal;
-      return mapped;
+      return { valid: true, value: mapped };
     }
-    if (spec.type === "enum") return raw ?? spec.defaultValue ?? DEFAULT_PARAMETER;
+    if (spec.type === "enum") {
+      const value = raw ?? spec.defaultValue;
+      if (!spec.options.some((option) => String(option.value) === String(value))) {
+        return { valid: false, message: t("Choose a valid option.") };
+      }
+      return { valid: true, value };
+    }
     if (spec.type === "text") {
+      const textValue = raw ?? spec.defaultValue ?? "";
+      if (
+        (spec.required || isSensitiveCommand(cmd)) &&
+        (typeof textValue !== "string" || !textValue.trim())
+      ) {
+        return { valid: false, message: t("Enter a value before sending this command.") };
+      }
       if (spec.parseAsJson) {
         try {
-          return JSON.parse(raw || spec.defaultValue || "{}");
+          const parsed = JSON.parse(textValue || "{}");
+          if (isSensitiveCommand(cmd)) {
+            const validationError = validateSensitiveParameter(cmd.command, parsed);
+            if (validationError) {
+              return { valid: false, message: validationError };
+            }
+          }
+          return { valid: true, value: parsed };
         } catch (e) {
-          return raw || spec.defaultValue || DEFAULT_PARAMETER;
+          return { valid: false, message: t("Enter valid JSON before sending this command.") };
         }
       }
-      return raw ?? spec.defaultValue ?? DEFAULT_PARAMETER;
+      return { valid: true, value: raw ?? spec.defaultValue ?? DEFAULT_PARAMETER };
     }
-    return raw ?? DEFAULT_PARAMETER;
+    return { valid: true, value: raw ?? DEFAULT_PARAMETER };
   };
 
   const specNeedsMargin = (spec?: ParameterSpec) => !!spec && spec.type !== "none";
 
+  const validateSensitiveParameter = (command: string, value: any) => {
+    if (command !== "createKey" && command !== "deleteKey") return null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return t("Enter all required keypad details before sending.");
+    }
+    if (command === "deleteKey") {
+      const id = value.id;
+      const validId =
+        (typeof id === "string" && id.trim().length > 0) ||
+        (typeof id === "number" && Number.isSafeInteger(id) && id > 0);
+      return validId ? null : t("Enter a keypad passcode ID before deleting.");
+    }
+
+    const nameIsValid = typeof value.name === "string" && value.name.trim().length > 0;
+    const passcodeTypeIsValid = ["permanent", "timeLimit", "disposable", "urgent"].includes(value.type);
+    const passcodeIsValid = typeof value.password === "string" && /^\d{6,12}$/.test(value.password);
+    if (!nameIsValid || !passcodeTypeIsValid) {
+      return t("Enter all required keypad details before sending.");
+    }
+    if (!passcodeIsValid) {
+      return t("Enter a 6 to 12 digit keypad passcode.");
+    }
+    if (value.type === "timeLimit" || value.type === "disposable") {
+      const isTenDigitTimestamp = (timestamp: unknown) =>
+        typeof timestamp === "number" &&
+        Number.isInteger(timestamp) &&
+        timestamp >= 1_000_000_000 &&
+        timestamp <= 9_999_999_999;
+      if (
+        !isTenDigitTimestamp(value.startTime) ||
+        !isTenDigitTimestamp(value.endTime) ||
+        value.endTime <= value.startTime
+      ) {
+        return t("Enter valid 10 digit start and end times for this passcode.");
+      }
+    }
+    return null;
+  };
+
   const renderParameterControl = (cmd: DeviceCommandDefinition) => {
     const spec = cmd.parameter;
-    if (!spec || spec.type === "none") return null;
-    const value = dynamicParams[cmd.command] ?? spec.defaultValue ?? "";
+    if (!spec || spec.type === "none" || cmd.fixedParameter !== undefined) return null;
+    const key = cmd.id ?? cmd.command;
+    const value = dynamicParams[key] ?? (isSensitiveCommand(cmd) ? "" : spec.defaultValue) ?? "";
+    const validationError = validationErrors[key];
     if (spec.type === "range") {
       return (
         <Stack spacing={0.5} sx={{ width: "100%", maxWidth: maxControlWidth }}>
@@ -87,12 +179,13 @@ export const DynamicControls: React.FC<DeviceControlProps> = ({
             max={spec.max}
             step={spec.step || 1}
             value={Number(value)}
-            onChange={(_, v) =>
+            onChange={(_, v) => {
               setDynamicParams((prev) => ({
                 ...prev,
-                [cmd.command]: v as number,
-              }))
-            }
+                [key]: v as number,
+              }));
+              setValidationErrors((prev) => ({ ...prev, [key]: "" }));
+            }}
             valueLabelDisplay="auto"
             aria-label={cmd.label}
             disabled={controlsDisabled}
@@ -111,12 +204,13 @@ export const DynamicControls: React.FC<DeviceControlProps> = ({
           size="small"
           label={cmd.label}
           value={value}
-          onChange={(e) =>
+          onChange={(e) => {
             setDynamicParams((prev) => ({
               ...prev,
-              [cmd.command]: toTypedValue(e.target.value),
-            }))
-          }
+              [key]: toTypedValue(e.target.value),
+            }));
+            setValidationErrors((prev) => ({ ...prev, [key]: "" }));
+          }}
           fullWidth
           sx={{ maxWidth: maxControlWidth }}
         >
@@ -134,11 +228,15 @@ export const DynamicControls: React.FC<DeviceControlProps> = ({
           label={cmd.label}
           size="small"
           value={value}
-          onChange={(e) =>
-            setDynamicParams((prev) => ({ ...prev, [cmd.command]: e.target.value }))
-          }
+          error={Boolean(validationError)}
+          onChange={(e) => {
+            setDynamicParams((prev) => ({ ...prev, [key]: e.target.value }));
+            setValidationErrors((prev) => ({ ...prev, [key]: "" }));
+          }}
+          autoComplete={isSensitiveCommand(cmd) ? "off" : undefined}
           placeholder={spec.placeholder}
-          helperText={spec.helperText}
+          helperText={validationError || spec.helperText}
+          required={spec.required}
           fullWidth
           multiline={spec.multiline}
           sx={{ maxWidth: maxControlWidth }}
@@ -148,8 +246,7 @@ export const DynamicControls: React.FC<DeviceControlProps> = ({
     return null;
   };
 
-  const cmds = definition?.commands || [];
-  if (cmds.length === 0 || isHiddenByDefinition) return null;
+  if (!hasDynamicControls || cmds.length === 0) return null;
 
   return (
     <Stack spacing={dense ? 0.6 : 1.2}>
@@ -157,7 +254,7 @@ export const DynamicControls: React.FC<DeviceControlProps> = ({
       <Stack spacing={dense ? 0.5 : 1}>
         {cmds.map((cmd) => (
           <Box
-            key={cmd.command}
+            key={cmd.id ?? cmd.command}
             sx={{
               borderBottom: "1px dashed rgba(255,255,255,0.12)",
               pb: dense ? 0.5 : 1,
@@ -170,13 +267,21 @@ export const DynamicControls: React.FC<DeviceControlProps> = ({
               variant="contained"
               sx={{ mt: specNeedsMargin(cmd.parameter) ? 0.5 : 0 }}
               disabled={controlsDisabled}
-              onClick={() =>
+              onClick={() => {
+                const resolved = resolveParameterValue(cmd);
+                const key = cmd.id ?? cmd.command;
+                if (!resolved.valid) {
+                  setValidationErrors((prev) => ({ ...prev, [key]: resolved.message }));
+                  return;
+                }
+                setValidationErrors((prev) => ({ ...prev, [key]: "" }));
                 sendCommand(
                   cmd.command,
-                  resolveParameterValue(cmd),
-                  cmd.commandType || COMMAND_TYPE_COMMAND
-                )
-              }
+                  resolved.value,
+                  cmd.commandType || COMMAND_TYPE_COMMAND,
+                  cmd.requiresConfirmation || isSensitiveCommand(cmd)
+                );
+              }}
             >
               {cmd.label}
             </Button>

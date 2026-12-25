@@ -1,0 +1,165 @@
+import React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { DynamicControls } from "../DynamicControls";
+import { AnyDevice } from "../../../../../api/types";
+import { findDeviceDefinition } from "../../../deviceDefinitions";
+
+jest.mock("../../../useTranslation", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+describe("DynamicControls", () => {
+  const device = (deviceType: string): AnyDevice => ({
+    deviceId: "test-device",
+    deviceName: "Test Device",
+    deviceType,
+    enableCloudService: true,
+    hubDeviceId: "test-hub",
+  });
+
+  beforeEach(() => {
+    (window.electronStore.get as jest.Mock).mockReset().mockResolvedValue(undefined);
+    (window.electronStore.delete as jest.Mock).mockReset().mockResolvedValue({ success: true });
+    (window.electronStore.set as jest.Mock).mockReset().mockResolvedValue({ success: true });
+  });
+
+  it("uses the fixed channel parameter for every Relay Switch 2PM command", async () => {
+    expect(findDeviceDefinition("Relay Switch 2PM")?.commands).toHaveLength(8);
+    const sendCommand = jest.fn();
+    render(
+      <DynamicControls
+        device={device("Relay Switch 2PM")}
+        sendCommand={sendCommand}
+        controlsDisabled={false}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const cases = [
+      ["Turn On (ch1)", "turnOn", "1"],
+      ["Turn On (ch2)", "turnOn", "2"],
+      ["Turn Off (ch1)", "turnOff", "1"],
+      ["Turn Off (ch2)", "turnOff", "2"],
+      ["Toggle (ch1)", "toggle", "1"],
+      ["Toggle (ch2)", "toggle", "2"],
+    ];
+
+    for (const [label, command, parameter] of cases) {
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(sendCommand).toHaveBeenLastCalledWith(command, parameter, "command", false);
+    }
+    expect(sendCommand).toHaveBeenCalledTimes(cases.length);
+    expect(window.electronStore.get).toHaveBeenCalledWith(
+      "deviceControlDrafts.test-device.dynamicControls"
+    );
+  });
+
+  it("does not restore or persist Keypad credentials and validates before a confirmed send", async () => {
+    const sendCommand = jest.fn();
+    render(
+      <DynamicControls
+        device={device("Keypad")}
+        sendCommand={sendCommand}
+        controlsDisabled={false}
+      />
+    );
+    await act(async () => { await Promise.resolve(); });
+
+    const createButton = screen.getByRole("button", { name: "Create Key" });
+    const input = screen.getByRole("textbox", { name: "Create Key" });
+    expect(input).toHaveValue("");
+    expect(window.electronStore.get).not.toHaveBeenCalled();
+    expect(window.electronStore.delete).toHaveBeenCalledWith(
+      "deviceControlDrafts.test-device.dynamicControls"
+    );
+
+    fireEvent.click(createButton);
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a value before sending this command.")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "{invalid" } });
+    fireEvent.click(createButton);
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter valid JSON before sending this command.")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "{}" } });
+    fireEvent.click(createButton);
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter all required keypad details before sending.")).toBeInTheDocument();
+
+    fireEvent.change(input, {
+      target: { value: '{"name":"Guest","type":"permanent","password":"123"}' },
+    });
+    fireEvent.click(createButton);
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a 6 to 12 digit keypad passcode.")).toBeInTheDocument();
+
+    fireEvent.change(input, {
+      target: { value: '{"name":"Guest","type":"timeLimit","password":"654321"}' },
+    });
+    fireEvent.click(createButton);
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter valid 10 digit start and end times for this passcode.")).toBeInTheDocument();
+
+    fireEvent.change(input, {
+      target: { value: '{"name":"Guest","type":"permanent","password":"654321"}' },
+    });
+    fireEvent.click(createButton);
+
+    expect(sendCommand).toHaveBeenCalledWith(
+      "createKey",
+      { name: "Guest", type: "permanent", password: "654321" },
+      "command",
+      true
+    );
+
+    fireEvent.change(input, {
+      target: {
+        value: '{"name":"Temporary","type":"timeLimit","password":"654321","startTime":1900000000,"endTime":1900000060}',
+      },
+    });
+    fireEvent.click(createButton);
+    expect(sendCommand).toHaveBeenCalledWith(
+      "createKey",
+      {
+        name: "Temporary",
+        type: "timeLimit",
+        password: "654321",
+        startTime: 1900000000,
+        endTime: 1900000060,
+      },
+      "command",
+      true
+    );
+
+    const deleteInput = screen.getByRole("textbox", { name: "Delete Key" });
+    const deleteButton = screen.getByRole("button", { name: "Delete Key" });
+    fireEvent.click(deleteButton);
+    expect(sendCommand).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Enter a value before sending this command.")).toBeInTheDocument();
+
+    fireEvent.change(deleteInput, { target: { value: '{"id":"key-1"}' } });
+    fireEvent.click(deleteButton);
+    expect(sendCommand).toHaveBeenCalledWith("deleteKey", { id: "key-1" }, "command", true);
+    expect(sendCommand).toHaveBeenCalledTimes(3);
+    expect(window.electronStore.set).not.toHaveBeenCalled();
+  });
+
+  it("does not touch draft storage for a status-only sensor", () => {
+    const { container } = render(
+      <DynamicControls
+        device={device("Water Detector")}
+        sendCommand={jest.fn()}
+        controlsDisabled={false}
+      />
+    );
+
+    expect(container).toBeEmptyDOMElement();
+    expect(window.electronStore.get).not.toHaveBeenCalled();
+    expect(window.electronStore.set).not.toHaveBeenCalled();
+    expect(window.electronStore.delete).not.toHaveBeenCalled();
+  });
+});

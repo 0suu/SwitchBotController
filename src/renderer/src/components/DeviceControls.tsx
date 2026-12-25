@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
   Alert,
@@ -26,6 +26,7 @@ import { useTranslation } from "../useTranslation";
 import { useDeviceType } from "../hooks/useDeviceType";
 import {
   COMMAND_PRESS,
+  COMMAND_TOGGLE,
   COMMAND_TURN_OFF,
   COMMAND_TURN_ON,
   COMMAND_TYPE_COMMAND,
@@ -56,6 +57,7 @@ interface DeviceControlsProps {
   showNightLightInstruction?: boolean;
   showChildLockControls?: boolean;
   confirmOnOffPressActions?: boolean;
+  confirmationSettingReady?: boolean;
 }
 
 export const DeviceControls: React.FC<DeviceControlsProps> = ({
@@ -66,6 +68,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
   showNightLightInstruction = true,
   showChildLockControls = false,
   confirmOnOffPressActions,
+  confirmationSettingReady: confirmationSettingReadyProp,
 }) => {
   const dispatch: AppDispatch = useDispatch();
   const isSending = useSelector((state: RootState) =>
@@ -90,40 +93,64 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     isVacuum,
     hasPredefinedControls,
   } = useDeviceType(device);
-
-  const [resolvedConfirmOnOffPress, setResolvedConfirmOnOffPress] = useState(
-    typeof confirmOnOffPressActions === "boolean"
-      ? confirmOnOffPressActions
-      : false
+  const hasSupplementalCommands = !!definition?.commands?.some(
+    (command) => command.supplemental
   );
+  const shouldRenderDynamicControls =
+    !hasPredefinedControls || hasSupplementalCommands;
+  const supplementalOnly = hasPredefinedControls;
+
+  const [storedConfirmation, setStoredConfirmation] = useState<{
+    deviceId: string;
+    enabled: boolean;
+  } | null>(null);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [isExecutingCommand, setIsExecutingCommand] = useState(false);
+  const inFlightRef = useRef(false);
+  const mountedRef = useRef(false);
   const [pendingCommand, setPendingCommand] = useState<{
+    deviceId: string;
     command: string;
     parameter: any;
     commandType: CommandType;
   } | null>(null);
 
+  const needsStoredConfirmation =
+    typeof confirmOnOffPressActions !== "boolean" &&
+    !isInfraredRemote &&
+    definition?.requiresOnOffConfirmation === true;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setConfirmDialogOpen(false);
+    setPendingCommand(null);
+  }, [device.deviceId]);
+
   useEffect(() => {
     let isActive = true;
-    if (typeof confirmOnOffPressActions === "boolean") {
-      setResolvedConfirmOnOffPress(confirmOnOffPressActions);
-      return () => {
-        isActive = false;
-      };
-    }
+    if (!needsStoredConfirmation) return undefined;
+    setStoredConfirmation(null);
     const loadConfirmationSetting = async () => {
       try {
         const stored = await window.electronStore.get(
           getConfirmCommandStorageKey(device.deviceId)
         );
         if (!isActive) return;
-        setResolvedConfirmOnOffPress(
-          typeof stored === "boolean" ? stored : false
-        );
+        setStoredConfirmation({
+          deviceId: device.deviceId,
+          enabled: typeof stored === "boolean" ? stored : false,
+        });
       } catch (error) {
         console.error("Failed to load confirmation setting:", error);
         if (isActive) {
-          setResolvedConfirmOnOffPress(false);
+          // If the preference cannot be read, fail closed and require a prompt.
+          setStoredConfirmation({ deviceId: device.deviceId, enabled: true });
         }
       }
     };
@@ -131,7 +158,17 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     return () => {
       isActive = false;
     };
-  }, [confirmOnOffPressActions, device.deviceId]);
+  }, [device.deviceId, needsStoredConfirmation]);
+
+  const resolvedConfirmOnOffPress =
+    typeof confirmOnOffPressActions === "boolean"
+      ? confirmOnOffPressActions
+      : storedConfirmation?.deviceId === device.deviceId
+        ? storedConfirmation.enabled
+        : false;
+  const confirmationSettingReady =
+    confirmationSettingReadyProp ??
+    (!needsStoredConfirmation || storedConfirmation?.deviceId === device.deviceId);
 
   const confirmMessageForCommand = (command: string) => {
     switch (command) {
@@ -142,16 +179,20 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
       case COMMAND_PRESS:
         return t("Confirm press");
       default:
-        return t("Confirm command");
+        return t(
+          definition?.commands?.find((item) => item.command === command)?.label ||
+            command
+        );
     }
   };
 
   const shouldConfirmCommand = (command: string) =>
     resolvedConfirmOnOffPress &&
     !isInfraredRemote &&
-    (isBot || isPlug) &&
+    definition?.requiresOnOffConfirmation === true &&
     (command === COMMAND_TURN_ON ||
       command === COMMAND_TURN_OFF ||
+      command === COMMAND_TOGGLE ||
       command === COMMAND_PRESS);
 
   const executeCommand = (
@@ -159,24 +200,54 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     parameter: any,
     commandType: CommandType
   ) => {
-    dispatch(clearDeviceCommandError(device.deviceId));
-    dispatch(
-      sendDeviceCommand({
-        deviceId: device.deviceId,
-        command,
-        parameter,
-        commandType,
-      })
-    );
+    if (inFlightRef.current || !isTokenValid) return;
+    inFlightRef.current = true;
+    try {
+      dispatch(clearDeviceCommandError(device.deviceId));
+      const result = dispatch(
+        sendDeviceCommand({
+          deviceId: device.deviceId,
+          command,
+          parameter,
+          commandType,
+        })
+      );
+      if (typeof result?.then === "function") {
+        setIsExecutingCommand(true);
+        void Promise.resolve(result).then(
+          () => {
+            inFlightRef.current = false;
+            if (mountedRef.current) setIsExecutingCommand(false);
+          },
+          () => {
+            inFlightRef.current = false;
+            if (mountedRef.current) setIsExecutingCommand(false);
+          }
+        );
+      } else {
+        // Redux async thunks return a promise in production. Keep the guard for
+        // the remainder of this event turn when a test store returns an action.
+        queueMicrotask(() => {
+          inFlightRef.current = false;
+        });
+      }
+    } catch (error) {
+      inFlightRef.current = false;
+      setIsExecutingCommand(false);
+      throw error;
+    }
   };
 
   const sendCommand: SendCommand = (
     command,
     parameter = DEFAULT_PARAMETER,
-    commandType = COMMAND_TYPE_COMMAND
+    commandType = COMMAND_TYPE_COMMAND,
+    requiresConfirmation = false
   ) => {
-    if (shouldConfirmCommand(command)) {
-      setPendingCommand({ command, parameter, commandType });
+    if (inFlightRef.current || controlsDisabled) return;
+    const spec = definition?.commands?.find(item => item.command === command);
+    if (requiresConfirmation || spec?.requiresConfirmation || shouldConfirmCommand(command)) {
+      setPendingCommand({ deviceId: device.deviceId, command, parameter, commandType });
       setConfirmDialogOpen(true);
       return;
     }
@@ -185,10 +256,16 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
 
   const handleConfirmCancel = () => {
     setConfirmDialogOpen(false);
+    setPendingCommand(null);
   };
 
   const handleConfirmProceed = () => {
-    if (!pendingCommand) {
+    if (
+      !pendingCommand ||
+      pendingCommand.deviceId !== device.deviceId ||
+      !confirmDialogOpen ||
+      inFlightRef.current
+    ) {
       setConfirmDialogOpen(false);
       return;
     }
@@ -198,13 +275,15 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
       pendingCommand.commandType
     );
     setConfirmDialogOpen(false);
-  };
-
-  const handleConfirmDialogExited = () => {
     setPendingCommand(null);
   };
 
-  const controlsDisabled = isSending || !isTokenValid;
+  const controlsDisabled =
+    isSending ||
+    !isTokenValid ||
+    isExecutingCommand ||
+    !confirmationSettingReady ||
+    confirmDialogOpen;
 
   const controlProps = {
     device,
@@ -238,19 +317,24 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
       <Dialog
         open={confirmDialogOpen}
         onClose={handleConfirmCancel}
-        TransitionProps={{ onExited: handleConfirmDialogExited }}
       >
         <DialogTitle>{t("Confirm action")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {pendingCommand
+            {device.deviceName || device.deviceId}: {pendingCommand
               ? confirmMessageForCommand(pendingCommand.command)
               : t("Confirm command")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleConfirmCancel}>{t("Cancel")}</Button>
-          <Button onClick={handleConfirmProceed} variant="contained" autoFocus>
+          <Button onClick={handleConfirmCancel} autoFocus>
+            {t("Cancel")}
+          </Button>
+          <Button
+            onClick={handleConfirmProceed}
+            variant="contained"
+            disabled={isExecutingCommand || !pendingCommand}
+          >
             {t("Confirm")}
           </Button>
         </DialogActions>
@@ -272,7 +356,12 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
         {isVacuum && <VacuumControls {...controlProps} />}
         {isLock && <LockControls {...controlProps} />}
 
-        {!hasPredefinedControls && <DynamicControls {...controlProps} />}
+        {shouldRenderDynamicControls && (
+          <DynamicControls
+            {...controlProps}
+            supplementalOnly={supplementalOnly}
+          />
+        )}
 
         {!hasPredefinedControls && !(definition?.commands?.length) && showCustomCommands && (
           <Typography variant="body2" color="text.secondary">

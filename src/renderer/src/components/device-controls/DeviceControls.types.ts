@@ -4,7 +4,8 @@ import type { CommandType } from "../../constants/commandConstants";
 export type SendCommand = (
   command: string,
   parameter?: any,
-  commandType?: CommandType
+  commandType?: CommandType,
+  requiresConfirmation?: boolean
 ) => void;
 
 export interface DeviceControlProps {
