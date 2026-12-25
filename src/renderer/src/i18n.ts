@@ -174,6 +174,10 @@ const en: Dictionary = {
   "Only refresh on startup and by request": "Periodic updates are off. You can still refresh manually.",
   "Enter 0–86400 whole seconds": "Enter a whole number of seconds from 0 to 86400.",
   "Demo mode": "Demo mode. No real devices or accounts are connected.",
+  "Manual update available": "Update {version} is available. Download it from GitHub.",
+  "Verifying update": "Verifying update {version}…",
+  "Installing update": "Installing update {version}…",
+  "Open downloads": "Open downloads",
 };
 
 const ja: Dictionary = {
@@ -384,6 +388,10 @@ const ja: Dictionary = {
   "Create Key": "暗証番号を登録",
   "Delete Key": "暗証番号を削除",
   "Night Latch Unlock": "ナイトラッチを解錠",
+  "Manual update available": "新しいバージョン {version} を手動でダウンロードできます。",
+  "Verifying update": "更新 {version} を検証中です。",
+  "Installing update": "更新 {version} を適用中です。",
+  "Open downloads": "ダウンロードを開く",
 };
 
 const dictionaries: Record<Language, Dictionary> = {

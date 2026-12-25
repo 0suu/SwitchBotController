@@ -1,0 +1,42 @@
+import type { UpdateState } from "../api/updateState";
+
+export type UpdateMode = "automatic" | "native-mac" | "manual";
+
+export function createUpdates(mode: UpdateMode, send: (state: UpdateState) => void) {
+  let current: UpdateState = { phase: "idle" };
+  function set(next: UpdateState) {
+    current = next;
+    send(next);
+  }
+  function error() { set({ phase: "error" }); }
+  return {
+    state: () => current,
+    canCheck: () => ["idle", "error", "current", "manual"].includes(current.phase),
+    checking: () => set({ phase: "checking" }),
+    available: (version: string) => set(mode === "manual"
+      ? { phase: "manual", version } : { phase: "downloading", version, percent: 0 }),
+    progress(percent: number) {
+      if (current.phase === "downloading") set({ ...current, percent: Math.max(0, Math.min(100, percent)) });
+    },
+    downloaded(version: string) {
+      if (current.phase !== "downloading") return;
+      set({ phase: mode === "native-mac" ? "verifying" : "ready", version });
+    },
+    nativeReady() {
+      if (current.phase === "verifying") set({ phase: "ready", version: current.version });
+    },
+    noUpdate: () => set({ phase: "current" }),
+    error,
+    install(action: () => void) {
+      if (current.phase !== "ready") return false;
+      set({ phase: "installing", version: current.version });
+      try {
+        action();
+        return true;
+      } catch {
+        error();
+        return false;
+      }
+    },
+  };
+}

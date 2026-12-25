@@ -1,5 +1,9 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
+import { app, BrowserWindow, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
 import path from "path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { createUpdates, type UpdateMode } from "./updates";
+import { restoreBounds } from "./bounds";
 import fs from "fs";
 import Store from "electron-store";
 import { createCredentialStore, type Credentials } from "./credentials";
@@ -99,10 +103,7 @@ function createWindow(): BrowserWindow {
   const savedBounds = store.get("windowBounds") as AppSettings["windowBounds"];
 
   const mainWindow = new BrowserWindow({
-    width: savedBounds?.width ?? 1000,
-    height: savedBounds?.height ?? 700,
-    x: savedBounds?.x,
-    y: savedBounds?.y,
+    ...restoreBounds(savedBounds, screen.getAllDisplays().map(display => display.workArea)),
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
@@ -111,18 +112,26 @@ function createWindow(): BrowserWindow {
     autoHideMenuBar: true, // Hide the default menu bar
   });
 
-  // Save window bounds on move and resize (debounced)
-  let saveTimeout: ReturnType<typeof setTimeout>;
+  // Save only normal bounds. Flush the last movement before the window is destroyed.
+  let saveTimeout: ReturnType<typeof setTimeout> | undefined;
   const saveBounds = () => {
     clearTimeout(saveTimeout);
-    saveTimeout = setTimeout(() => {
-      if (!mainWindow.isDestroyed() && !mainWindow.isMinimized() && !mainWindow.isMaximized()) {
-        store.set("windowBounds", mainWindow.getBounds());
-      }
-    }, 500);
+    if (mainWindow.isDestroyed() || mainWindow.isMinimized() ||
+        mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
+    try {
+      store.set("windowBounds", mainWindow.getBounds());
+    } catch {
+      console.error("Failed to save window position");
+    }
   };
-  mainWindow.on("resize", saveBounds);
-  mainWindow.on("move", saveBounds);
+  const scheduleSave = () => {
+    clearTimeout(saveTimeout);
+    saveTimeout = setTimeout(saveBounds, 500);
+  };
+  mainWindow.on("resize", scheduleSave);
+  mainWindow.on("move", scheduleSave);
+  mainWindow.on("close", saveBounds);
+  mainWindow.on("closed", () => clearTimeout(saveTimeout));
 
   if (process.env.NODE_ENV === "development") {
     mainWindow.loadURL("http://localhost:5173"); // Vite dev server URL
@@ -137,26 +146,23 @@ function createWindow(): BrowserWindow {
   return mainWindow;
 }
 
-app.whenReady().then(() => {
-  const win = createWindow();
-  setupAutoUpdater(win);
-
-  // Check for updates after a short delay (skip in dev — app is not packaged)
-  if (app.isPackaged) {
-    setTimeout(() => {
-      autoUpdater.checkForUpdates().catch((err) => {
-        console.error("[AutoUpdater] Initial check failed:", err.message);
-      });
-    }, 3000);
-  }
-
-  app.on("activate", function () {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      const newWin = createWindow();
-      setupAutoUpdater(newWin);
-    }
+if (app.isPackaged && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win?.isMinimized()) win.restore();
+    win?.show();
+    win?.focus();
   });
-});
+  app.whenReady().then(async () => {
+    await setupAutoUpdater();
+    createWindow();
+    app.on("activate", () => {
+      if (!BrowserWindow.getAllWindows().length) createWindow();
+    });
+  });
+}
 
 app.on("window-all-closed", function () {
   if (process.platform !== "darwin") app.quit();
@@ -239,63 +245,64 @@ ipcMain.handle("switchbot-api-execute-scene", (_event, id) =>
   cloud(`/scenes/${encodeURIComponent(id)}/execute`, {})
 );
 
-// ── Auto-updater ────────────────────────────────────────────────────────
-autoUpdater.autoDownload = true;
-autoUpdater.autoInstallOnAppQuit = true;
-
-function setupAutoUpdater(win: BrowserWindow) {
-  // Remove all previous listeners to avoid duplicates on window re-creation (macOS)
-  autoUpdater.removeAllListeners();
-
-  const send = (channel: string, ...args: any[]) => {
-    if (!win.isDestroyed()) {
-      win.webContents.send(channel, ...args);
+// The updater outlives renderer windows on macOS. Subscribe only once.
+async function setupAutoUpdater() {
+  let mode: UpdateMode = "automatic";
+  if (process.platform === "darwin") {
+    mode = "manual";
+    if (app.isPackaged) {
+      try {
+        const bundle = path.resolve(process.execPath, "../../..");
+        const { stderr } = await promisify(execFile)("/usr/bin/codesign", ["-dv", "--verbose=4", bundle], { timeout: 3000 });
+        if (/^Authority=Developer ID Application:/m.test(stderr)) mode = "native-mac";
+      } catch {
+        // Ad-hoc and unsigned builds use the public downloads page.
+      }
     }
-  };
-
-  autoUpdater.on("update-available", (info) => {
-    console.log("[AutoUpdater] Update available:", info.version);
-    send("update-available", { version: info.version });
+  }
+  autoUpdater.autoDownload = mode !== "manual";
+  autoUpdater.autoInstallOnAppQuit = mode !== "manual";
+  const updates = createUpdates(mode, state => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("update-state", state);
+    }
   });
+  autoUpdater.on("checking-for-update", updates.checking);
+  autoUpdater.on("update-available", info => updates.available(info.version));
+  autoUpdater.on("download-progress", progress => updates.progress(progress.percent));
+  autoUpdater.on("update-downloaded", info => updates.downloaded(info.version));
+  autoUpdater.on("update-not-available", updates.noUpdate);
+  autoUpdater.on("error", updates.error);
+  if (mode === "native-mac") {
+    nativeUpdater.on("update-downloaded", updates.nativeReady);
+  }
 
-  autoUpdater.on("update-not-available", () => {
-    console.log("[AutoUpdater] No update available.");
-    send("update-not-available");
+  async function check() {
+    if (!app.isPackaged) {
+      updates.error();
+      return false;
+    }
+    if (!updates.canCheck()) return false;
+    updates.checking();
+    try {
+      const result = await autoUpdater.checkForUpdates();
+      if (!result) updates.error();
+      return !!result;
+    } catch {
+      updates.error();
+      return false;
+    }
+  }
+  ipcMain.handle("updater-state", updates.state);
+  ipcMain.handle("updater-check", check);
+  ipcMain.handle("updater-install", () =>
+    updates.install(() => autoUpdater.quitAndInstall(false, true)));
+  ipcMain.handle("updater-downloads", async () => {
+    try {
+      await shell.openExternal("https://github.com/0suu/SwitchBotController/releases/latest");
+    } catch {
+      updates.error();
+    }
   });
-
-  autoUpdater.on("download-progress", (progress) => {
-    console.log(`[AutoUpdater] Download progress: ${Math.round(progress.percent)}%`);
-    send("update-download-progress", { percent: progress.percent });
-  });
-
-  autoUpdater.on("update-downloaded", (info) => {
-    console.log("[AutoUpdater] Update downloaded:", info.version);
-    send("update-downloaded", { version: info.version });
-  });
-
-  autoUpdater.on("error", (err) => {
-    console.error("[AutoUpdater] Error:", err.message);
-    send("update-error", { message: err.message });
-  });
+  if (app.isPackaged) setTimeout(check, 3000);
 }
-
-ipcMain.handle("updater-check", async () => {
-  if (!app.isPackaged) {
-    return { success: false, error: "Update check is not available in development mode." };
-  }
-  try {
-    const result = await autoUpdater.checkForUpdates();
-    return { success: true, version: result?.updateInfo?.version };
-  } catch (error: any) {
-    console.error("[AutoUpdater] Check failed:", error.message);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle("updater-install", () => {
-  autoUpdater.quitAndInstall(false, true);
-});
-
-console.log("[Main] electron-store initialized. IPC handlers ready.");
-console.log("[Main] SwitchBot API IPC handlers ready.");
-console.log("[Main] Config file path:", store.path);

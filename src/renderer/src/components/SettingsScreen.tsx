@@ -27,6 +27,7 @@ import {
   estimateDailyPollingRequests, getEffectivePollingIntervalSeconds, getPollTargets, isValidPollingInterval,
   MAX_DAILY_API_REQUESTS
 } from "../devicePolling";
+import { useUpdater } from "../hooks/useUpdater";
 import { isMockMode } from "../../../appMode";
 import { useTranslation } from "../useTranslation";
 
@@ -47,26 +48,7 @@ export const SettingsScreen: React.FC = () => {
   const pollCount = useSelector((state: RootState) => getPollTargets(state.devices.devices).length);
   const effectiveInterval = getEffectivePollingIntervalSeconds(Number(pollingInput), pollCount);
   const estimate = estimateDailyPollingRequests(pollCount, effectiveInterval);
-  const [updateCheckStatus, setUpdateCheckStatus] = useState<"idle" | "checking" | "none" | "error">("idle");
-
-  // Listen for update-not-available / update-available to update the check button status
-  useEffect(() => {
-    if (!window.autoUpdater) return;
-    const unsubNotAvailable = window.autoUpdater.onUpdateNotAvailable(() => {
-      setUpdateCheckStatus("none");
-    });
-    const unsubAvailable = window.autoUpdater.onUpdateAvailable(() => {
-      setUpdateCheckStatus("idle");
-    });
-    const unsubError = window.autoUpdater.onUpdateError(() => {
-      setUpdateCheckStatus("error");
-    });
-    return () => {
-      unsubNotAvailable();
-      unsubAvailable();
-      unsubError();
-    };
-  }, []);
+  const { state: update, run } = useUpdater();
 
   useEffect(() => setPollingInput(String(pollingInterval)), [pollingInterval]);
 
@@ -256,20 +238,17 @@ export const SettingsScreen: React.FC = () => {
               <Button
                 variant="outlined"
                 size="small"
-                disabled={updateCheckStatus === "checking"}
-                onClick={() => {
-                  setUpdateCheckStatus("checking");
-                  window.autoUpdater.checkForUpdates();
-                }}
+                disabled={["checking", "downloading", "verifying", "ready", "installing"].includes(update.phase)}
+                onClick={() => run(window.autoUpdater.checkForUpdates)}
               >
-                {updateCheckStatus === "checking" ? t("Checking for updates...") : t("Check for updates")}
+                {update.phase === "checking" ? t("Checking for updates...") : t("Check for updates")}
               </Button>
-              {updateCheckStatus === "none" && (
+              {update.phase === "current" && (
                 <Typography variant="body2" color="success.main">
                   {t("No updates available")}
                 </Typography>
               )}
-              {updateCheckStatus === "error" && (
+              {update.phase === "error" && (
                 <Typography variant="body2" color="error.main">
                   {t("Update error")}
                 </Typography>

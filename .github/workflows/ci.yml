@@ -40,3 +40,23 @@ jobs:
       - name: Build Web demo
         run: npm run build:web
 
+  desktop:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:desktop
+      - name: Verify unpacked application
+        run: npx --no-install electron-builder --dir --publish never
+
