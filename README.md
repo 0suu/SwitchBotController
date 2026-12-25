@@ -74,7 +74,9 @@ npm run start
 ### 3. テスト
 ```bash
 npm test            # 単体テスト
+npm run typecheck
 npm run test:coverage
+npm run build && npm run test:desktop  # 一時プロファイルでのオフライン起動試験
 ```
 
 ### 4. ビルド & パッケージング
@@ -87,6 +89,10 @@ macOS / Linux 向けビルドでは `assets/icon.icns` と `assets/icon.png` が
 Electron Builder の設定 (`package.json` の `build` フィールド) により、アプリ ID や配布ターゲット、アイコンなどが制御されます。
 
 依存ライブラリのライセンス一覧は `npm run build:licenses`（`npm run build` 内で自動実行）で `build/licenses/THIRD_PARTY_LICENSES.txt` に生成され、ルートの `LICENSE` と共にインストーラへ同梱されます。依存パッケージを更新した際はこのスクリプトを再実行してください。
+
+### デスクトップ版の更新
+
+Windowsではダウンロード完了後に再起動を案内します。現在のmacOS配布設定では、更新がある場合に[ダウンロードページ](https://github.com/0suu/SwitchBotController/releases/latest)を案内します。Developer ID で署名した macOS ビルドのみ、OS側の更新準備が完了してから再起動を有効にします。
 
 ### 5. Cloudflare Pages でのプレビュー (モックモード)
 - Git Integration 前提で、renderer 部分だけを静的ホスティングします（Workers/Wrangler でのデプロイは不要です）。

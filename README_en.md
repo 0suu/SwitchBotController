@@ -75,7 +75,9 @@ npm run start
 ### 3. Tests
 ```bash
 npm test           # Run unit tests
+npm run typecheck
 npm run test:coverage
+npm run build && npm run test:desktop  # Offline startup check with a temporary profile
 ```
 
 ### 4. Build & packaging
@@ -90,6 +92,10 @@ On macOS / Linux builds, make sure the following assets exist (replace with your
 Electron Builder uses the configuration defined in `package.json` (`build` field) for app ID, product name, and targets.
 
 Dependency licenses are generated via `npm run build:licenses` (automatically executed inside `npm run build`) into `build/licenses/THIRD_PARTY_LICENSES.txt`, and Electron Builder bundles that file together with the root `LICENSE` in the installers. Re-run the script after dependency changes to refresh the list.
+
+### Desktop updates
+
+Windows offers a restart once the download completes. Current macOS builds offer a link to the [latest release](https://github.com/0suu/SwitchBotController/releases/latest). Developer ID signed macOS builds wait for the native updater to confirm readiness before offering a restart.
 
 ## Project Structure (Overview)
 - `src/main/` – Electron main process. Exposes IPC handlers for SwitchBot API and manages `electron-store` for settings and credentials.

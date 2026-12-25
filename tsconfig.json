@@ -13,6 +13,6 @@
     "composite": true,
     "declaration": true
   },
-  "include": ["src/main/**/*.ts", "src/preload/**/*.ts", "src/types/**/*.d.ts", "src/api/responses.ts", "src/api/types.ts"],
+  "include": ["src/main/**/*.ts", "src/preload/**/*.ts", "src/types/**/*.d.ts", "src/api/responses.ts", "src/api/updateState.ts", "src/api/types.ts"],
   "exclude": ["node_modules", "src/renderer", "dist_electron", "dist_renderer", "**/__tests__/**", "**/*.test.ts"]
 }

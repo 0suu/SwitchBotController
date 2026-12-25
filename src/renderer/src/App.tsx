@@ -9,7 +9,7 @@ import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
 import Container from "@mui/material/Container";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import Snackbar from "@mui/material/Snackbar";
+import { UpdateNotice } from "./components/UpdateNotice";
 import Alert from "@mui/material/Alert";
 import LinearProgress from "@mui/material/LinearProgress";
 
@@ -143,45 +143,6 @@ function App() {
     };
   }, [dispatch, isTokenValid, effectivePollingInterval, statusDeviceCount, sessionGeneration]);
 
-  // ── Auto-updater state ─────────────────────────────────────────────
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-  const [updateReady, setUpdateReady] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
-  const [updateDismissed, setUpdateDismissed] = useState(false);
-
-  useEffect(() => {
-    if (!window.autoUpdater) return;
-
-    const unsubAvailable = window.autoUpdater.onUpdateAvailable((info) => {
-      setUpdateVersion(info.version);
-      setDownloadProgress(0);
-      setUpdateDismissed(false);
-    });
-    const unsubProgress = window.autoUpdater.onDownloadProgress((info) => {
-      setDownloadProgress(info.percent);
-    });
-    const unsubDownloaded = window.autoUpdater.onUpdateDownloaded((info) => {
-      setUpdateVersion(info.version);
-      setUpdateReady(true);
-      setDownloadProgress(null);
-      setUpdateDismissed(false);
-    });
-    const unsubError = window.autoUpdater.onUpdateError(() => {
-      setDownloadProgress(null);
-    });
-
-    return () => {
-      unsubAvailable();
-      unsubProgress();
-      unsubDownloaded();
-      unsubError();
-    };
-  }, []);
-
-  const handleInstallUpdate = useCallback(() => {
-    window.autoUpdater?.installUpdate();
-  }, []);
-
   const navigateTo = useCallback((view: View) => {
     didNavigate.current = true;
     setCurrentView(view);
@@ -257,40 +218,7 @@ function App() {
         </Container>
       </Box>
 
-      {/* Download progress bar */}
-      {downloadProgress !== null && (
-        <Snackbar open anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
-          <Alert severity="info" sx={{ width: "100%" }}>
-            <Typography variant="body2" sx={{ mb: 0.5 }}>
-              {t("Update available").replace("{version}", updateVersion || "")}
-            </Typography>
-            <LinearProgress variant="determinate" value={downloadProgress} />
-          </Alert>
-        </Snackbar>
-      )}
-
-      {/* Update ready notification */}
-      <Snackbar
-        open={updateReady && !updateDismissed}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      >
-        <Alert
-          severity="success"
-          sx={{ width: "100%" }}
-          action={
-            <Box sx={{ display: "flex", gap: 1 }}>
-              <Button color="inherit" size="small" onClick={() => setUpdateDismissed(true)}>
-                {t("Later")}
-              </Button>
-              <Button color="inherit" size="small" variant="outlined" onClick={handleInstallUpdate}>
-                {t("Restart now")}
-              </Button>
-            </Box>
-          }
-        >
-          {t("Update ready").replace("{version}", updateVersion || "")}
-        </Alert>
-      </Snackbar>
+      <UpdateNotice />
     </ThemeProvider>
   );
 }
