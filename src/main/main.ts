@@ -1,15 +1,16 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
 import path from "path";
 import fs from "fs";
 import Store from "electron-store";
-import axios from "axios";
-import crypto from "crypto";
+import { createCredentialStore, type Credentials } from "./credentials";
+import { requestCloud } from "./cloud";
 import { autoUpdater } from "electron-updater";
 
 // Define a schema for your store if you want type safety and defaults
 interface AppSettings {
   apiToken?: string;
   apiSecret?: string;
+  protectedCredentials?: string;
   pollingIntervalSeconds?: number;
   theme?: "light" | "dark" | "system";
   logRetentionDays?: number;
@@ -25,7 +26,8 @@ interface AppSettings {
 
 const schema = {
   apiToken: { type: "string" },
-  apiSecret: { type: "string" }, // For storing the secret, consider encryption
+  apiSecret: { type: "string" },
+  protectedCredentials: { type: "string" },
   pollingIntervalSeconds: { type: "number", default: 60 },
   theme: { type: "string", default: "dark" },
   logRetentionDays: { type: "number", default: 7 },
@@ -90,10 +92,6 @@ if (fs.existsSync(oldConfigPath) && !fs.existsSync(newConfigPath)) {
 const store = new Store<AppSettings>({
   schema,
   name: "switchbot-controller-config", // Name of the config file (without extension)
-  // encryptionKey: "your-secret-key", // Example: enables AES-256 encryption.
-  // IMPORTANT: A fixed key here is not secure for distribution.
-  // For real app, explore dynamic keys or keytar.
-  // If keytar is available and this is omitted, it might auto-use it.
 });
 
 
@@ -164,164 +162,82 @@ app.on("window-all-closed", function () {
   if (process.platform !== "darwin") app.quit();
 });
 
-// IPC Handlers for electron-store
-ipcMain.handle("electron-store-get", async (event, key) => {
-  try {
-    const value = store.get(key);
-    // console.log(`[Main] Store GET - Key: ${key}, Value:`, value);
-    return value;
-  } catch (error) {
-    console.error(`[Main] Error getting value for key ${key}:`, error);
-    return undefined; // Or throw error
-  }
+const credentials = createCredentialStore(store, {
+  available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
+    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+  encrypt: value => safeStorage.encryptStringAsync(value),
+  decrypt: value => safeStorage.decryptStringAsync(value),
 });
 
-ipcMain.handle("electron-store-set", async (event, key, value) => {
+// Only expose preferences. The renderer never reads saved credentials.
+const preferenceKeys = new Set([
+  "pollingIntervalSeconds", "theme", "language", "deviceOrder", "sceneOrder", "lastView",
+  "nightLightSceneAssignments", "confirmOnOffPressActions", "deviceControlDrafts",
+  "pinnedEnvironmentDeviceIds", "pinnedEnvironmentDeviceId", "logRetentionDays",
+]);
+function assertPreference(key: string) {
+  if (!preferenceKeys.has(key.split(".")[0])) throw new Error("Unknown preference");
+}
+ipcMain.handle("electron-store-get", (_event, key: string) => {
+  assertPreference(key);
+  return store.get(key);
+});
+ipcMain.handle("electron-store-get-all", () =>
+  Object.fromEntries(Object.entries(store.store).filter(([key]) => preferenceKeys.has(key)))
+);
+ipcMain.handle("electron-store-set", (_event, key: string, value) => {
+  assertPreference(key);
   try {
-    // console.log(`[Main] Store SET - Key: ${key}, Value:`, value);
     store.set(key, value);
     return { success: true };
-  } catch (error) {
-    console.error(`[Main] Error setting value for key ${key}:`, error);
-    return { success: false, error: (error as Error).message };
+  } catch {
+    return { success: false, error: "Failed to save settings" };
   }
 });
-
-ipcMain.handle("electron-store-delete", async (event, key) => {
+ipcMain.handle("electron-store-delete", (_event, key: string) => {
+  assertPreference(key);
   try {
-    // console.log(`[Main] Store DELETE - Key: ${key}`);
-    store.delete(key as keyof AppSettings); // Type assertion
+    store.delete(key);
     return { success: true };
-  } catch (error) {
-    console.error(`[Main] Error deleting key ${key}:`, error);
-    return { success: false, error: (error as Error).message };
+  } catch {
+    return { success: false, error: "Failed to delete settings" };
   }
 });
 
-// Example: How to get all data (useful for debugging or loading initial state)
-ipcMain.handle("electron-store-get-all", async () => {
+ipcMain.handle("credentials-present", () => credentials.has());
+ipcMain.handle("credentials-validate", async (_event, candidate: Credentials) => {
   try {
-    return store.store;
-  } catch (error) {
-    console.error("[Main] Error getting all store data:", error);
-    return undefined;
+    return await credentials.validate(candidate, pair => requestCloud(pair, "/devices"));
+  } catch {
+    return { success: false, error: "Cannot save protected credentials" };
   }
 });
-
-// SwitchBot API constants
-const API_BASE_URL = "https://api.switch-bot.com/v1.1";
-
-const buildApiHeaders = () => {
-  const token = store.get("apiToken") as string;
-  const secret = store.get("apiSecret") as string;
-
-  if (!token || !secret) {
-    throw new Error("API token and secret not set.");
-  }
-
-  const t = Date.now();
-  const nonce = crypto.randomBytes(16).toString("hex");
-  const data = token + t + nonce;
-  const signTerm = crypto.createHmac("sha256", secret).update(data).digest("base64");
-
-  return {
-    headers: {
-      "Authorization": `Bearer ${token}`,
-      "Content-Type": "application/json; charset=utf8",
-      "t": t.toString(),
-      "sign": signTerm,
-      "nonce": nonce
-    }
-  };
-};
-
-// SwitchBot API handlers
-ipcMain.handle("switchbot-api-get-devices", async () => {
+ipcMain.handle("credentials-clear", async () => {
   try {
-    const { headers } = buildApiHeaders();
-    const response = await axios.get(`${API_BASE_URL}/devices`, { headers });
-    return { success: true, data: response.data };
-  } catch (error: any) {
-    console.error("[Main] SwitchBot API Error (getDevices):", error.message);
-    return {
-      success: false,
-      error: error.message,
-      response: error.response?.data,
-      status: error.response?.status
-    };
+    await credentials.clear();
+    return { success: true };
+  } catch {
+    return { success: false, error: "Cannot clear saved credentials" };
   }
 });
-
-ipcMain.handle("switchbot-api-get-device-status", async (event, deviceId) => {
+async function cloud(url: string, body?: unknown) {
   try {
-    const { headers } = buildApiHeaders();
-    const response = await axios.get(`${API_BASE_URL}/devices/${deviceId}/status`, { headers });
-    return { success: true, data: response.data };
-  } catch (error: any) {
-    console.error(`[Main] SwitchBot API Error (getDeviceStatus - ${deviceId}):`, error.message);
-    return {
-      success: false,
-      error: error.message,
-      response: error.response?.data,
-      status: error.response?.status
-    };
+    return requestCloud(await credentials.read(), url, body);
+  } catch {
+    return { success: false, error: "Cannot access protected credentials" };
   }
-});
-
-ipcMain.handle("switchbot-api-send-command", async (event, deviceId, command, parameter = "default", commandType: "command" | "customize" = "command") => {
-  try {
-    const { headers } = buildApiHeaders();
-
-    const requestBody = {
-      commandType: commandType || "command",
-      command: command,
-      parameter: parameter
-    };
-
-    const response = await axios.post(`${API_BASE_URL}/devices/${deviceId}/commands`, requestBody, { headers });
-    return { success: true, data: response.data };
-  } catch (error: any) {
-    console.error(`[Main] SwitchBot API Error (sendCommand - ${deviceId}):`, error.message);
-    return {
-      success: false,
-      error: error.message,
-      response: error.response?.data,
-      status: error.response?.status
-    };
-  }
-});
-
-ipcMain.handle("switchbot-api-get-scenes", async () => {
-  try {
-    const { headers } = buildApiHeaders();
-    const response = await axios.get(`${API_BASE_URL}/scenes`, { headers });
-    return { success: true, data: response.data };
-  } catch (error: any) {
-    console.error("[Main] SwitchBot API Error (getScenes):", error.message);
-    return {
-      success: false,
-      error: error.message,
-      response: error.response?.data,
-      status: error.response?.status
-    };
-  }
-});
-
-ipcMain.handle("switchbot-api-execute-scene", async (event, sceneId) => {
-  try {
-    const { headers } = buildApiHeaders();
-    const response = await axios.post(`${API_BASE_URL}/scenes/${sceneId}/execute`, {}, { headers });
-    return { success: true, data: response.data };
-  } catch (error: any) {
-    console.error(`[Main] SwitchBot API Error (executeScene - ${sceneId}):`, error.message);
-    return {
-      success: false,
-      error: error.message,
-      response: error.response?.data,
-      status: error.response?.status
-    };
-  }
-});
+}
+ipcMain.handle("switchbot-api-get-devices", () => cloud("/devices"));
+ipcMain.handle("switchbot-api-get-device-status", (_event, id) =>
+  cloud(`/devices/${encodeURIComponent(id)}/status`)
+);
+ipcMain.handle("switchbot-api-send-command", (_event, id, command, parameter = "default", commandType = "command") =>
+  cloud(`/devices/${encodeURIComponent(id)}/commands`, { command, parameter, commandType })
+);
+ipcMain.handle("switchbot-api-get-scenes", () => cloud("/scenes"));
+ipcMain.handle("switchbot-api-execute-scene", (_event, id) =>
+  cloud(`/scenes/${encodeURIComponent(id)}/execute`, {})
+);
 
 // ── Auto-updater ────────────────────────────────────────────────────────
 autoUpdater.autoDownload = true;

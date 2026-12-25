@@ -1,10 +1,20 @@
 // src/renderer/src/store/slices/deviceSlice.ts
 import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
-import { switchBotApi, CommandResponseBody } from "../../../../api/apiClient";
+import { switchBotApi, SwitchBotError, CommandResponseBody } from "../../../../api/apiClient";
 import { AnyDevice, DeviceListResponseBody, DeviceStatusResponseBody, InfraredRemote } from "../../../../api/types";
 import type { CommandType } from "../../constants/commandConstants";
 import { RootState } from "../store";
 import { isMockMode } from "../../../../appMode";
+import { sessionChanged } from "../session";
+import { supportsDeviceStatus } from "../../deviceDefinitions";
+import { getPollTargets } from "../../devicePolling";
+
+const MAX_CONCURRENT_STATUS_REQUESTS = 3;
+
+export interface DeviceStatusMetadata {
+  lastFetched: number | null;
+  lastError: string | null;
+}
 
 export interface DeviceListState {
   devices: AnyDevice[];
@@ -13,6 +23,13 @@ export interface DeviceListState {
   error: string | null;
   lastFetched: number | null;
   deviceStatuses: Record<string, DeviceStatusResponseBody | undefined>;
+  deviceStatusMetadata: Record<string, DeviceStatusMetadata | undefined>;
+  statusRequestIds: Record<string, string | undefined>;
+  sessionGeneration: number;
+  deviceListRequestId: string | null;
+  pollRequestId: string | null;
+  pollingRetryAt: number;
+  pollRateLimitAttempts: number;
 }
 
 export interface SelectedDeviceStatusState {
@@ -32,6 +49,7 @@ export interface CombinedDeviceState extends DeviceListState {
   isPollingStatus: boolean;
   commandErrorByDevice: Record<string, string | undefined>;
   commandSendingByDevice: Record<string, number>;
+  commandRequestGenerations: Record<string, number | undefined>;
 }
 
 const initialState: CombinedDeviceState = {
@@ -41,6 +59,13 @@ const initialState: CombinedDeviceState = {
   error: null,
   lastFetched: null,
   deviceStatuses: {},
+  deviceStatusMetadata: {},
+  statusRequestIds: {},
+  sessionGeneration: 0,
+  deviceListRequestId: null,
+  pollRequestId: null,
+  pollingRetryAt: 0,
+  pollRateLimitAttempts: 0,
   deviceOrder: [],
   deviceOrderLoaded: false,
   selectedDevice: {
@@ -55,6 +80,7 @@ const initialState: CombinedDeviceState = {
   isPollingStatus: false,
   commandErrorByDevice: {},
   commandSendingByDevice: {},
+  commandRequestGenerations: {},
 };
 
 const recomputeCommandSendingFlag = (state: CombinedDeviceState) => {
@@ -111,29 +137,27 @@ export const fetchDevices = createAsyncThunk(
   "devices/fetchDevices",
   async (_, { getState, dispatch, rejectWithValue }) => {
     const { settings } = getState() as RootState;
+    const { sessionGeneration } = (getState() as RootState).devices;
     if (!isMockMode) {
-      if (!settings.apiToken || !settings.isTokenValidated) {
+      if (!settings.isTokenValidated) {
         dispatch(setError("API credentials are not set or not validated. Please check settings."));
         return rejectWithValue("API credentials are not set or not validated.");
-      }
-      if (settings.apiToken && settings.apiSecret) {
-        switchBotApi.setCredentials(settings.apiToken, settings.apiSecret);
-      } else {
-        dispatch(setError("API token or secret is missing."));
-        return rejectWithValue("API token or secret is missing.");
       }
     }
 
     try {
       const response: DeviceListResponseBody = await switchBotApi.getDevices();
-      const physicalDevices = response.deviceList || [];
+      const physicalDevices = (response.deviceList || []).map((device) => ({
+        ...device,
+        deviceType: device.deviceType || "",
+      }));
       const infraredRemoteList = (response.infraredRemoteList || []).map((remote) => ({
         ...remote,
-        deviceType: remote.deviceType || remote.remoteType,
+        deviceType: remote.deviceType || remote.remoteType || "",
         enableCloudService: true,
         isInfraredRemote: true as const,
       }));
-      return { devices: [...physicalDevices, ...infraredRemoteList], remoteDevices: infraredRemoteList };
+      return { devices: [...physicalDevices, ...infraredRemoteList], remoteDevices: infraredRemoteList, sessionGeneration };
     } catch (error: any) {
       return rejectWithValue(error.message || "Failed to fetch devices");
     }
@@ -143,25 +167,27 @@ export const fetchDevices = createAsyncThunk(
 export const fetchDeviceStatus = createAsyncThunk(
   "devices/fetchDeviceStatus",
   async (deviceId: string, { getState, dispatch, rejectWithValue }) => {
-    const { settings } = getState() as RootState;
+    const { settings, devices } = getState() as RootState;
+    const sessionGeneration = devices.sessionGeneration;
     if (!isMockMode) {
-      if (!settings.apiToken || !settings.isTokenValidated) {
-        dispatch(setSelectedDeviceError({ deviceId, error: "API credentials are not set or not validated." }));
-        return rejectWithValue("API credentials are not set or not validated.");
-      }
-      if (settings.apiToken && settings.apiSecret) {
-        switchBotApi.setCredentials(settings.apiToken, settings.apiSecret);
-      } else {
-        dispatch(setSelectedDeviceError({ deviceId, error: "API token or secret is missing." }));
-        return rejectWithValue("API token or secret is missing.");
+      if (!settings.isTokenValidated) {
+        return rejectWithValue({ deviceId, error: "API credentials are not set or not validated.", sessionGeneration });
       }
     }
     try {
       const response: DeviceStatusResponseBody = await switchBotApi.getDeviceStatus(deviceId);
-      return { deviceId, status: response };
+      return { deviceId, status: response, sessionGeneration };
     } catch (error: any) {
-      return rejectWithValue({ deviceId, error: error.message || "Failed to fetch device status" });
+      return rejectWithValue({ deviceId, error: error.message || "Failed to fetch device status", sessionGeneration });
     }
+  },
+  {
+    condition: (deviceId, { getState }) => {
+      const { devices, settings } = getState() as RootState;
+      const device = devices.devices.find((entry) => entry.deviceId === deviceId);
+      return !!device && supportsDeviceStatus(device.deviceType, (device as any).isInfraredRemote) &&
+        (device as any).enableCloudService !== false && (isMockMode || settings.isTokenValidated);
+    },
   }
 );
 
@@ -173,20 +199,17 @@ export const sendDeviceCommand = createAsyncThunk(
   ) => {
     const { deviceId, command, parameter, commandType } = payload;
     const { settings, devices } = getState() as RootState;
+    const sessionGeneration = devices.sessionGeneration;
     if (!isMockMode) {
-      if (!settings.apiToken || !settings.isTokenValidated) {
+      if (!settings.isTokenValidated) {
         return rejectWithValue("API credentials are not set or not validated.");
-      }
-      if (settings.apiToken && settings.apiSecret) {
-        switchBotApi.setCredentials(settings.apiToken, settings.apiSecret);
-      } else {
-        return rejectWithValue("API token or secret is missing.");
       }
     }
     try {
       const response: CommandResponseBody = await switchBotApi.sendCommand(deviceId, command, parameter, commandType);
-      const target = devices.devices.find((d) => d.deviceId === deviceId);
-      if (!target || !(target as any).isInfraredRemote) {
+      const latestDevices = (getState() as RootState).devices;
+      const target = latestDevices.devices.find((d) => d.deviceId === deviceId);
+      if (latestDevices.sessionGeneration === sessionGeneration && target && !(target as any).isInfraredRemote) {
         dispatch(fetchDeviceStatus(deviceId));
       }
       return { deviceId, command, response };
@@ -198,39 +221,48 @@ export const sendDeviceCommand = createAsyncThunk(
 
 export const pollAllDeviceStatuses = createAsyncThunk(
   "devices/pollAllDeviceStatuses",
-  async (_, { getState, rejectWithValue }) => {
+  async (_, { getState, rejectWithValue, dispatch, requestId }) => {
     const { settings, devices: deviceState } = getState() as RootState;
+    const sessionGeneration = deviceState.sessionGeneration;
     if (!isMockMode) {
-      if (!settings.apiToken || !settings.isTokenValidated) {
+      if (!settings.isTokenValidated) {
         return rejectWithValue("API credentials not set or validated for polling.");
       }
     }
     if (!deviceState.devices || deviceState.devices.length === 0) {
       return rejectWithValue("No devices to poll.");
     }
-    if (settings.apiToken && settings.apiSecret) {
-      switchBotApi.setCredentials(settings.apiToken, settings.apiSecret);
-    } else {
-      if (!isMockMode) {
-        return rejectWithValue("API token or secret is missing for polling.");
+    const targets = getPollTargets(deviceState.devices);
+    dispatch(beginPolledStatusRequest({ requestId, deviceIds: targets.map((device) => device.deviceId) }));
+    let rateLimited = false;
+    let nextIndex = 0;
+    const worker = async () => {
+      while (!rateLimited && nextIndex < targets.length) {
+        const currentState = (getState() as RootState).devices;
+        if (currentState.sessionGeneration !== sessionGeneration || currentState.pollRequestId !== requestId) return;
+        const device = targets[nextIndex++];
+        try {
+          const status = await switchBotApi.getDeviceStatus(device.deviceId);
+          const result = { deviceId: device.deviceId, status };
+          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
+        } catch (error: any) {
+          if (error instanceof SwitchBotError && error.status === 429) rateLimited = true;
+          const result = { deviceId: device.deviceId, error: error.message || "Polling failed" };
+          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
+        }
       }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(MAX_CONCURRENT_STATUS_REQUESTS, targets.length) }, () => worker())
+    );
 
-    const statusPromises = deviceState.devices
-      .filter((device) => !(device as any).isInfraredRemote)
-      .map((device) =>
-        switchBotApi
-          .getDeviceStatus(device.deviceId)
-          .then((status) => ({ deviceId: device.deviceId, status }))
-          .catch((error) => ({ deviceId: device.deviceId, error: error.message || "Polling failed" }))
-      );
-
-    try {
-      const results = await Promise.all(statusPromises);
-      return results;
-    } catch (error: any) {
-      return rejectWithValue("Error in Promise.all for polling device statuses.");
-    }
+    return { sessionGeneration, rateLimited };
+  },
+  {
+    condition: (_, { getState }) => {
+      const { isPollingStatus, pollingRetryAt } = (getState() as RootState).devices;
+      return !isPollingStatus && Date.now() >= pollingRetryAt;
+    },
   }
 );
 
@@ -238,6 +270,57 @@ export const deviceSlice = createSlice({
   name: "devices",
   initialState,
   reducers: {
+    setSelectedDeviceId: (state, action: PayloadAction<string | null>) => {
+      const deviceId = action.payload;
+      state.selectedDevice = {
+        status: deviceId ? state.deviceStatuses[deviceId] || null : null,
+        isLoading: !!(deviceId && state.statusRequestIds[deviceId]),
+        error: deviceId ? state.deviceStatusMetadata[deviceId]?.lastError || null : null,
+        lastFetchedStatus: deviceId ? state.deviceStatusMetadata[deviceId]?.lastFetched || null : null,
+        deviceId,
+      };
+    },
+    beginPolledStatusRequest: (state, action: PayloadAction<{ requestId: string; deviceIds: string[] }>) => {
+      if (state.pollRequestId !== action.payload.requestId) return;
+      action.payload.deviceIds.forEach((deviceId) => {
+        state.statusRequestIds[deviceId] = action.payload.requestId;
+        const current = state.deviceStatusMetadata[deviceId] || { lastFetched: null, lastError: null };
+        state.deviceStatusMetadata[deviceId] = { ...current, lastError: null };
+      });
+    },
+    completePolledStatusRequest: (
+      state,
+      action: PayloadAction<{
+        requestId: string;
+        sessionGeneration: number;
+        result: { deviceId: string; status?: DeviceStatusResponseBody; error?: string };
+      }>
+    ) => {
+      const { requestId, sessionGeneration, result } = action.payload;
+      if (sessionGeneration !== state.sessionGeneration || state.statusRequestIds[result.deviceId] !== requestId) return;
+      delete state.statusRequestIds[result.deviceId];
+      if (result.status) {
+        const fetchedAt = Date.now();
+        state.deviceStatuses[result.deviceId] = result.status;
+        state.deviceStatusMetadata[result.deviceId] = { lastFetched: fetchedAt, lastError: null };
+        if (state.selectedDevice.deviceId === result.deviceId) {
+          state.selectedDevice.status = result.status;
+          state.selectedDevice.isLoading = false;
+          state.selectedDevice.lastFetchedStatus = fetchedAt;
+          state.selectedDevice.error = null;
+        }
+      } else if (result.error) {
+        const previous = state.deviceStatusMetadata[result.deviceId];
+        state.deviceStatusMetadata[result.deviceId] = {
+          lastFetched: previous?.lastFetched || null,
+          lastError: result.error,
+        };
+        if (state.selectedDevice.deviceId === result.deviceId) {
+          state.selectedDevice.isLoading = false;
+          state.selectedDevice.error = `Polling failed: ${result.error}`;
+        }
+      }
+    },
     setDevices: (state, action: PayloadAction<AnyDevice[]>) => {
       state.devices = action.payload;
       state.isLoading = false;
@@ -252,11 +335,31 @@ export const deviceSlice = createSlice({
       state.isLoading = false;
     },
     clearDevices: (state) => {
+      state.sessionGeneration += 1;
       state.devices = [];
       state.remoteDevices = [];
       state.lastFetched = null;
       state.error = null;
       state.deviceStatuses = {};
+      state.deviceStatusMetadata = {};
+      state.statusRequestIds = {};
+      state.deviceListRequestId = null;
+      state.pollRequestId = null;
+      state.pollingRetryAt = 0;
+      state.pollRateLimitAttempts = 0;
+      state.isPollingStatus = false;
+      state.commandRequestGenerations = {};
+      state.commandSendingByDevice = {};
+      state.commandSending = false;
+      state.commandError = null;
+      state.commandErrorByDevice = {};
+      state.selectedDevice = {
+        status: null,
+        isLoading: false,
+        error: null,
+        lastFetchedStatus: null,
+        deviceId: null,
+      };
     },
     clearSelectedDeviceStatus: (state) => {
       state.selectedDevice = {
@@ -300,40 +403,107 @@ export const deviceSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchDevices.pending, (state) => {
+      .addCase(sessionChanged, (state, action) => {
+        state.sessionGeneration += 1;
+        state.error = null;
+        state.isLoading = false;
+        state.deviceListRequestId = null;
+        state.pollRequestId = null;
+        state.pollingRetryAt = 0;
+        state.pollRateLimitAttempts = 0;
+        state.deviceStatuses = {};
+        state.deviceStatusMetadata = {};
+        state.statusRequestIds = {};
+        state.isPollingStatus = false;
+        state.selectedDevice = {
+          status: null,
+          isLoading: false,
+          error: null,
+          lastFetchedStatus: null,
+          deviceId: null,
+        };
+        state.commandError = null;
+        state.commandErrorByDevice = {};
+        state.commandSendingByDevice = {};
+        state.commandRequestGenerations = {};
+        state.commandSending = false;
+
+        if (action.payload) {
+          const physicalDevices = (action.payload.deviceList || []).map((device) => ({
+            ...device,
+            deviceType: device.deviceType || "",
+          }));
+          const remoteDevices = (action.payload.infraredRemoteList || []).map((remote) => ({
+            ...remote,
+            deviceType: remote.deviceType || remote.remoteType || "",
+            enableCloudService: true,
+            isInfraredRemote: true as const,
+          }));
+          state.devices = [...physicalDevices, ...remoteDevices];
+          state.remoteDevices = remoteDevices;
+          state.lastFetched = Date.now();
+        } else {
+          state.devices = [];
+          state.remoteDevices = [];
+          state.lastFetched = null;
+        }
+      })
+      .addCase(fetchDevices.pending, (state, action) => {
         state.isLoading = true;
         state.error = null;
+        state.deviceListRequestId = action.meta.requestId;
       })
       .addCase(
         fetchDevices.fulfilled,
-        (state, action: PayloadAction<{ devices: AnyDevice[]; remoteDevices: InfraredRemote[] }>) => {
+        (state, action) => {
+          if (action.payload.sessionGeneration !== state.sessionGeneration || state.deviceListRequestId !== action.meta.requestId) return;
           state.devices = action.payload.devices;
           state.remoteDevices = action.payload.remoteDevices;
           state.isLoading = false;
           state.lastFetched = Date.now();
+          state.deviceListRequestId = null;
         }
       )
       .addCase(fetchDevices.rejected, (state, action) => {
+        if (state.deviceListRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload as string;
+        state.deviceListRequestId = null;
       });
 
     builder
       .addCase(fetchDeviceStatus.pending, (state, action) => {
-        state.selectedDevice.isLoading = true;
-        state.selectedDevice.error = null;
-        state.selectedDevice.deviceId = action.meta.arg;
-      })
-      .addCase(fetchDeviceStatus.fulfilled, (state, action: PayloadAction<{ deviceId: string; status: DeviceStatusResponseBody }>) => {
-        if (state.selectedDevice.deviceId === action.payload.deviceId) {
-          state.selectedDevice.status = action.payload.status;
-          state.selectedDevice.isLoading = false;
-          state.selectedDevice.lastFetchedStatus = Date.now();
+        state.statusRequestIds[action.meta.arg] = action.meta.requestId;
+        const status = state.deviceStatusMetadata[action.meta.arg] || { lastFetched: null, lastError: null };
+        state.deviceStatusMetadata[action.meta.arg] = { ...status, lastError: null };
+        if (state.selectedDevice.deviceId === action.meta.arg) {
+          state.selectedDevice.isLoading = true;
+          state.selectedDevice.error = null;
         }
-        state.deviceStatuses[action.payload.deviceId] = action.payload.status;
+      })
+      .addCase(fetchDeviceStatus.fulfilled, (state, action) => {
+        const { deviceId, status, sessionGeneration } = action.payload;
+        if (sessionGeneration !== state.sessionGeneration || state.statusRequestIds[deviceId] !== action.meta.requestId) return;
+        delete state.statusRequestIds[deviceId];
+        const fetchedAt = Date.now();
+        state.deviceStatusMetadata[deviceId] = { lastFetched: fetchedAt, lastError: null };
+        state.deviceStatuses[deviceId] = status;
+        if (state.selectedDevice.deviceId === deviceId) {
+          state.selectedDevice.status = status;
+          state.selectedDevice.isLoading = false;
+          state.selectedDevice.lastFetchedStatus = fetchedAt;
+          state.selectedDevice.error = null;
+        }
       })
       .addCase(fetchDeviceStatus.rejected, (state, action) => {
-        const payload = action.payload as { deviceId: string; error: string };
+        const payload = action.payload as { deviceId: string; error: string; sessionGeneration: number } | undefined;
+        if (!payload || payload.sessionGeneration !== state.sessionGeneration || state.statusRequestIds[payload.deviceId] !== action.meta.requestId) return;
+        delete state.statusRequestIds[payload.deviceId];
+        const previous = state.deviceStatusMetadata[payload.deviceId];
+        state.deviceStatusMetadata[payload.deviceId] = {
+          lastFetched: previous?.lastFetched || null,
+          lastError: payload.error,
+        };
         if (state.selectedDevice.deviceId === payload.deviceId) {
           state.selectedDevice.isLoading = false;
           state.selectedDevice.error = payload.error;
@@ -343,16 +513,21 @@ export const deviceSlice = createSlice({
     builder
       .addCase(sendDeviceCommand.pending, (state, action) => {
         const deviceId = action.meta.arg.deviceId;
+        state.commandRequestGenerations[action.meta.requestId] = state.sessionGeneration;
         state.commandError = null;
         delete state.commandErrorByDevice[deviceId];
         incrementCommandCounter(state, deviceId);
       })
       .addCase(sendDeviceCommand.fulfilled, (state, action) => {
+        if (state.commandRequestGenerations[action.meta.requestId] !== state.sessionGeneration) return;
+        delete state.commandRequestGenerations[action.meta.requestId];
         const { deviceId, command } = action.payload;
         decrementCommandCounter(state, deviceId);
         console.log(`Command ${command} sent to ${deviceId} successfully.`);
       })
       .addCase(sendDeviceCommand.rejected, (state, action) => {
+        if (state.commandRequestGenerations[action.meta.requestId] !== state.sessionGeneration) return;
+        delete state.commandRequestGenerations[action.meta.requestId];
         const payload = action.payload as { error?: string; deviceId?: string };
         const deviceIdFromMeta = (action.meta as any)?.arg?.deviceId as string | undefined;
         const deviceId = payload?.deviceId || deviceIdFromMeta;
@@ -365,29 +540,37 @@ export const deviceSlice = createSlice({
       });
 
     builder
-      .addCase(pollAllDeviceStatuses.pending, (state) => {
+      .addCase(pollAllDeviceStatuses.pending, (state, action) => {
         state.isPollingStatus = true;
+        state.pollRequestId = action.meta.requestId;
       })
       .addCase(
         pollAllDeviceStatuses.fulfilled,
-        (state, action: PayloadAction<Array<{ deviceId: string; status?: DeviceStatusResponseBody; error?: string }>>) => {
+        (state, action) => {
+          if (action.payload.sessionGeneration !== state.sessionGeneration || state.pollRequestId !== action.meta.requestId) return;
           state.isPollingStatus = false;
-          action.payload.forEach((result) => {
-            if (result.status) {
-              state.deviceStatuses[result.deviceId] = result.status;
-              if (state.selectedDevice.deviceId === result.deviceId) {
-                state.selectedDevice.status = result.status;
-                state.selectedDevice.lastFetchedStatus = Date.now();
-                state.selectedDevice.error = null;
-              }
-            } else if (result.error && state.selectedDevice.deviceId === result.deviceId) {
-              state.selectedDevice.error = `Polling failed: ${result.error}`;
-            }
+          state.pollRequestId = null;
+          if (action.payload.rateLimited) {
+            state.pollRateLimitAttempts = Math.min(6, state.pollRateLimitAttempts + 1);
+            const backoffMs = Math.min(15 * 60_000, 30_000 * 2 ** (state.pollRateLimitAttempts - 1));
+            state.pollingRetryAt = Date.now() + backoffMs;
+          } else {
+            state.pollRateLimitAttempts = 0;
+            state.pollingRetryAt = 0;
+          }
+          Object.keys(state.statusRequestIds).forEach((deviceId) => {
+            if (state.statusRequestIds[deviceId] === action.meta.requestId) delete state.statusRequestIds[deviceId];
           });
         }
       )
       .addCase(pollAllDeviceStatuses.rejected, (state, action) => {
-        state.isPollingStatus = false;
+        if (state.pollRequestId === action.meta.requestId) {
+          state.isPollingStatus = false;
+          state.pollRequestId = null;
+          Object.keys(state.statusRequestIds).forEach((deviceId) => {
+            if (state.statusRequestIds[deviceId] === action.meta.requestId) delete state.statusRequestIds[deviceId];
+          });
+        }
         console.error("Polling all device statuses failed:", action.payload);
       });
 
@@ -413,6 +596,9 @@ export const {
   clearDeviceCommandError,
   updateDeviceInList,
   setDeviceOrder,
+  setSelectedDeviceId,
+  beginPolledStatusRequest,
+  completePolledStatusRequest,
 } = deviceSlice.actions;
 export const selectAllDevices = (state: RootState) => state.devices.devices;
 export const selectDeviceByIdFromList = (state: RootState, deviceId: string) =>
@@ -433,6 +619,7 @@ export const selectIsPollingStatus = (state: RootState) => state.devices.isPolli
 export const selectInfraredRemotes = (state: RootState) => state.devices.remoteDevices;
 export const selectDeviceStatusMap = (state: RootState) => state.devices.deviceStatuses;
 export const selectDeviceStatusById = (state: RootState, deviceId: string) => state.devices.deviceStatuses[deviceId];
+export const selectDeviceStatusMetadataById = (state: RootState, deviceId: string) => state.devices.deviceStatusMetadata[deviceId];
 export const selectDeviceOrderLoaded = (state: RootState) => state.devices.deviceOrderLoaded;
 export const selectDeviceOrder = (state: RootState) => state.devices.deviceOrder;
 

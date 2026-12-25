@@ -1,0 +1,66 @@
+import { StrictMode, act } from "react";
+import { configureStore } from "@reduxjs/toolkit";
+import { Provider } from "react-redux";
+import { fireEvent, render, screen } from "@testing-library/react";
+import App from "../App";
+import settings from "../store/slices/settingsSlice";
+import scenes from "../store/slices/sceneSlice";
+import devices from "../store/slices/deviceSlice";
+
+const bridge = window.switchBotBridge as jest.Mocked<typeof window.switchBotBridge>;
+const preferences = window.electronStore as jest.Mocked<typeof window.electronStore>;
+const list = {
+  deviceList: [
+    ...Array.from({ length: 7 }, (_, i) => ({ deviceId: String(i), deviceType: "Meter", deviceName: "Room " + i })),
+    { deviceId: "unknown", deviceName: "No Type" },
+    { deviceId: "off", deviceType: "Meter", enableCloudService: false },
+  ],
+  infraredRemoteList: [{ deviceId: "ir", remoteType: "Others" }],
+};
+async function start(seconds: number) {
+  const store = configureStore({ reducer: { devices, scenes, settings } });
+  preferences.getAll.mockResolvedValue({ pollingIntervalSeconds: seconds });
+  bridge.hasCredentials.mockResolvedValue(true);
+  bridge.getDevices.mockResolvedValue({ success: true, data: { statusCode: 100, body: list } });
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(<StrictMode><Provider store={store}><App /></Provider></StrictMode>);
+  });
+  return view;
+}
+
+beforeEach(() => { jest.clearAllMocks(); jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+it("reuses the validated list and pauses polling while hidden, including repeated visibility changes", async () => {
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const view = await start(60);
+  expect(bridge.getDevices).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("No Type")).toBeInTheDocument();
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(7);
+  await act(() => jest.advanceTimersByTimeAsync(86_999));
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(7);
+  hidden.mockReturnValue(true);
+  await act(() => jest.advanceTimersByTimeAsync(87_001));
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(7);
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(14);
+  await act(() => jest.advanceTimersByTimeAsync(87_000));
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(21);
+  view.unmount();
+  await jest.advanceTimersByTimeAsync(87_000);
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(21);
+});
+
+it("keeps manual refresh available with automatic polling off", async () => {
+  await start(0);
+  await act(() => jest.advanceTimersByTimeAsync(86_400_000));
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(7);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh" })); });
+  expect(bridge.getDevices).toHaveBeenCalledTimes(2);
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(14);
+});

@@ -14,7 +14,7 @@ import { motion, AnimatePresence } from "framer-motion";
 
 import { AppDispatch, RootState } from "../store/store";
 import { useTranslation } from "../useTranslation";
-import { selectApiToken, selectIsTokenValidated } from "../store/slices/settingsSlice";
+import { selectHasCredentials, selectIsTokenValidated } from "../store/slices/settingsSlice";
 import {
   fetchScenes,
   executeScene,
@@ -22,6 +22,7 @@ import {
   selectScenesLoading,
   selectScenesError,
   selectLastExecutedSceneId,
+  consumeLastExecutedScene,
   clearScenesState,
   selectSceneOrder,
   setSceneOrder,
@@ -58,7 +59,7 @@ export const ScenesScreen: React.FC = () => {
   const isLoading = useSelector(selectScenesLoading);
   const error = useSelector(selectScenesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
-  const apiToken = useSelector(selectApiToken);
+  const hasCredentials = useSelector(selectHasCredentials);
   const lastExecutedSceneId = useSelector(selectLastExecutedSceneId);
   const executingById = useSelector((state: RootState) => state.scenes.executingById);
   const executionErrorById = useSelector((state: RootState) => state.scenes.executionErrorById);
@@ -100,18 +101,19 @@ export const ScenesScreen: React.FC = () => {
   }, [orderedScenes]);
 
   useEffect(() => {
-    if (isTokenValid && apiToken) {
+    if (isTokenValid && hasCredentials) {
       dispatch(fetchScenes());
     } else {
       dispatch(clearScenesState());
     }
-  }, [dispatch, isTokenValid, apiToken]);
+  }, [dispatch, isTokenValid, hasCredentials]);
 
   useEffect(() => {
     if (lastExecutedSceneId) {
       setSuccessOpen(true);
+      dispatch(consumeLastExecutedScene(lastExecutedSceneId));
     }
-  }, [lastExecutedSceneId]);
+  }, [dispatch, lastExecutedSceneId]);
 
   useEffect(() => {
     if (isReorderMode && orderedScenes.length === 0) {
@@ -213,8 +215,8 @@ export const ScenesScreen: React.FC = () => {
   };
 
   const handleRefresh = () => {
-    if (isTokenValid && apiToken) {
-      dispatch(fetchScenes());
+    if (isTokenValid && hasCredentials) {
+      dispatch(fetchScenes({ force: true }));
     }
   };
 
@@ -224,7 +226,7 @@ export const ScenesScreen: React.FC = () => {
 
   const handleSuccessClose = () => setSuccessOpen(false);
 
-  if (!apiToken) {
+  if (!hasCredentials) {
     return (
       <Container sx={{ mt: 2 }}>
         <Alert severity="warning">

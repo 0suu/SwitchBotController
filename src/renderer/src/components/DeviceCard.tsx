@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import Typography from "@mui/material/Typography";
 import Box from "@mui/material/Box";
 import Card from "@mui/material/Card";
@@ -7,6 +7,8 @@ import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import ButtonBase from "@mui/material/ButtonBase";
 import { useTheme } from "@mui/material/styles";
+import Tooltip from "@mui/material/Tooltip";
+import { useSelector } from "react-redux";
 
 // Icons
 import ThermostatIcon from "@mui/icons-material/Thermostat";
@@ -20,45 +22,48 @@ import AcUnitIcon from "@mui/icons-material/AcUnit";
 import DeviceUnknownIcon from "@mui/icons-material/DeviceUnknown";
 import { AnyDevice } from "../../../api/types";
 import { DeviceControls } from "./DeviceControls";
-import { findDeviceDefinition, getStatusFieldsForDevice } from "../deviceDefinitions";
+import { findDeviceDefinition, findRemoteDefinition, getStatusFieldsForDevice } from "../deviceDefinitions";
 import { useTranslation } from "../useTranslation";
+import { RootState } from "../store/store";
 
 interface DeviceCardProps {
     device: AnyDevice;
     status?: Record<string, any>;
     onSelect: (deviceId: string) => void;
+    isReordering?: boolean;
 }
 
-const getDeviceIcon = (type = "") => {
-    const lowerType = type.toLowerCase();
-    if (lowerType.includes("meter") || lowerType.includes("hub")) return <SensorsIcon />;
-    if (lowerType.includes("light") || lowerType.includes("bulb")) return <LightbulbIcon />;
-    if (lowerType.includes("plug")) return <PowerSettingsNewIcon />;
-    if (lowerType.includes("tv")) return <TvIcon />;
-    if (lowerType.includes("air")) return <AcUnitIcon />;
-    if (lowerType.includes("hub")) return <RouterIcon />;
-    return <DeviceUnknownIcon />;
+const icons = {
+    hub: RouterIcon, sensors: SensorsIcon, light: LightbulbIcon,
+    plug: PowerSettingsNewIcon, tv: TvIcon, climate: AcUnitIcon,
 };
 
-export const DeviceCard: React.FC<DeviceCardProps> = ({ device, status, onSelect }) => {
+const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedStatus, onSelect, isReordering = false }) => {
     const { t } = useTranslation();
     const theme = useTheme();
-    const def = findDeviceDefinition(device.deviceType);
-    const statusFields = getStatusFieldsForDevice(device.deviceType);
+    const isInfraredRemote = !!(device as any).isInfraredRemote;
+    const def = isInfraredRemote ? undefined : findDeviceDefinition(device.deviceType);
+    const icon = isInfraredRemote
+        ? findRemoteDefinition(("remoteType" in device && device.remoteType) || device.deviceType)?.icon
+        : def?.icon;
+    const Icon = icon ? icons[icon] : DeviceUnknownIcon;
+    const statusFields = isInfraredRemote ? [] : getStatusFieldsForDevice(device.deviceType);
+    const status = useSelector((state: RootState) => isInfraredRemote ? undefined : state.devices.deviceStatuses[device.deviceId]);
+    const statusMetadata = useSelector((state: RootState) => isInfraredRemote ? undefined : state.devices.deviceStatusMetadata[device.deviceId]);
+    const deviceStatus = isInfraredRemote ? undefined : providedStatus ?? status;
 
-    const hasTemperature = statusFields.some((field: any) => field.key === "temperature");
-    const hasHumidity = statusFields.some((field: any) => field.key === "humidity");
+    const hasTemperature = statusFields.some((field) => field.key === "temperature");
+    const hasHumidity = statusFields.some((field) => field.key === "humidity");
     const highlightTempHumidity =
         hasTemperature &&
         hasHumidity &&
-        !!def &&
-        ["meter", "hub2", "hub3"].includes(def.key);
+        !!def?.supportsEnvironmentStatus;
 
     const renderStatusValue = (fieldKey: string) => {
-        const field = statusFields.find((f: any) => f.key === fieldKey);
+        const field = statusFields.find((f) => f.key === fieldKey);
         if (!field) return undefined;
-        const raw = status ? status[field.key] : undefined;
-        const formatted = field.formatter ? field.formatter(raw, status) : raw;
+        const raw = deviceStatus ? deviceStatus[field.key] : undefined;
+        const formatted = field.formatter ? field.formatter(raw, deviceStatus) : raw;
         return formatted === undefined ? undefined : String(formatted);
     };
 
@@ -66,7 +71,7 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, status, onSelect
     const humidityText = highlightTempHumidity ? renderStatusValue("humidity") : undefined;
 
     const secondaryStatusFields = highlightTempHumidity
-        ? statusFields.filter((f: any) => f.key !== "temperature" && f.key !== "humidity")
+        ? statusFields.filter((f) => f.key !== "temperature" && f.key !== "humidity")
         : statusFields;
 
     return (
@@ -90,6 +95,7 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, status, onSelect
                 <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", mb: 2 }}>
                     <ButtonBase
                         onClick={() => onSelect(device.deviceId)}
+                        disabled={isReordering}
                         aria-label={device.deviceName || t("Unnamed Device")}
                         sx={{
                             display: "flex",
@@ -112,14 +118,14 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, status, onSelect
                                 justifyContent: "center",
                             }}
                         >
-                            {getDeviceIcon(device.deviceType)}
+                            <Icon />
                         </Box>
                         <Box sx={{ minWidth: 0 }}>
                             <Typography variant="subtitle1" component="div" fontWeight="bold" noWrap>
                                 {device.deviceName || t("Unnamed Device")}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" display="block" noWrap>
-                                {device.deviceType}
+                                {device.deviceType || t("Unknown device type")}
                             </Typography>
                         </Box>
                     </ButtonBase>
@@ -154,14 +160,14 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, status, onSelect
 
                 {secondaryStatusFields.length > 0 && (
                     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 2 }}>
-                        {secondaryStatusFields.map((field: any) => {
-                            const raw = status ? status[field.key] : undefined;
-                            const formatted = field.formatter ? field.formatter(raw, status) : raw;
+                        {secondaryStatusFields.map((field) => {
+                            const raw = deviceStatus ? deviceStatus[field.key] : undefined;
+                            const formatted = field.formatter ? field.formatter(raw, deviceStatus) : raw;
                             if (formatted === undefined) return null;
                             return (
                                 <Chip
                                     key={field.key}
-                                    label={`${field.label || field.key}: ${formatted}`}
+                                    label={`${t(field.label || field.key)}: ${t(String(formatted))}`}
                                     size="small"
                                     variant="outlined"
                                 />
@@ -170,17 +176,27 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, status, onSelect
                     </Box>
                 )}
 
-                <Box sx={{ mt: "auto" }}>
-                    <DeviceControls
-                        device={device}
-                        status={status}
-                        dense
-                        showCustomCommands={false}
-                        showNightLightInstruction={false}
-                    />
-                </Box>
+                {statusMetadata?.lastError && (
+                    <Tooltip title={t(statusMetadata.lastError)}>
+                        <Chip label={t("Status update failed")} size="small" color="warning" variant="outlined" sx={{ mb: 1 }} />
+                    </Tooltip>
+                )}
+
+                {!isReordering && (
+                    <Box sx={{ mt: "auto" }}>
+                        <DeviceControls
+                            device={device}
+                            status={deviceStatus}
+                            dense
+                            showCustomCommands={false}
+                            showNightLightInstruction={false}
+                        />
+                    </Box>
+                )}
             </CardContent>
 
         </Card>
     );
 };
+
+export const DeviceCard = memo(DeviceCardView);

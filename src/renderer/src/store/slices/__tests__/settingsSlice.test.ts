@@ -1,48 +1,76 @@
-// src/renderer/src/store/slices/__tests__/settingsSlice.test.ts
-import settingsReducer, {
-  setApiCredentials,
-  clearApiCredentials,
-  setTheme,
-  SettingsState,
-} from '../settingsSlice'; // Adjust path as needed
+import { configureStore } from "@reduxjs/toolkit";
+import settings, {
+  loadApiCredentials, clearApiCredentials, validateAndSaveApiCredentials,
+  setPollingInterval, testApiCredentials, setTheme
+} from "../settingsSlice";
+import devices from "../deviceSlice";
+import scenes from "../sceneSlice";
 
-describe('settingsSlice reducers', () => {
-  const initialState: SettingsState = {
-    apiToken: null,
-    apiSecret: null,
-    isTokenValidated: false,
-    validationMessage: null,
-    pollingIntervalSeconds: 60,
-    theme: 'system',
-    logRetentionDays: 7,
-    language: 'en',
-    pinnedEnvironmentDeviceIds: [],
-  };
+const makeStore = () => configureStore({ reducer: { settings, devices, scenes } });
+const bridge = window.switchBotBridge as jest.Mocked<typeof window.switchBotBridge>;
+const prefs = window.electronStore as jest.Mocked<typeof window.electronStore>;
+const saved = { token: "candidate", secret: "not-persisted-in-redux" };
+const reply = { success: true, data: { statusCode: 100, body: {
+  deviceList: [{ deviceId: "meter", deviceType: "Meter" }], infraredRemoteList: []
+} } };
 
-  it('should handle initial state', () => {
-    expect(settingsReducer(undefined, { type: 'unknown' })).toEqual(initialState);
-  });
+beforeEach(() => {
+  jest.clearAllMocks();
+  bridge.hasCredentials.mockResolvedValue(true);
+  bridge.getDevices.mockResolvedValue(reply);
+  prefs.getAll.mockResolvedValue({});
+});
 
-  it('should handle setApiCredentials', () => {
-    const actual = settingsReducer(
-      initialState,
-      setApiCredentials({ token: 'test-token', secret: 'test-secret' })
-    );
-    expect(actual.apiToken).toEqual('test-token');
-    expect(actual.apiSecret).toEqual('test-secret');
-    // expect(actual.isTokenValidated).toEqual(false); // Validation is a separate step
-  });
+it("reuses one validation response across startup and StrictMode re-entry", async () => {
+  const store = makeStore();
+  await Promise.all([store.dispatch(loadApiCredentials()), store.dispatch(loadApiCredentials())]);
+  expect(bridge.getDevices).toHaveBeenCalledTimes(1);
+  expect(store.getState().devices.devices[0].deviceId).toBe("meter");
+  expect(prefs.set).not.toHaveBeenCalled();
+});
 
-  it('should handle clearApiCredentials', () => {
-    const filledState: SettingsState = { ...initialState, apiToken: 't', apiSecret: 's', isTokenValidated: true };
-    const actual = settingsReducer(filledState, clearApiCredentials());
-    expect(actual.apiToken).toBeNull();
-    expect(actual.apiSecret).toBeNull();
-    expect(actual.isTokenValidated).toBe(false);
-  });
+it("does not invalidate the current account on candidate or clear failure", async () => {
+  const store = makeStore();
+  await store.dispatch(loadApiCredentials());
+  bridge.validateCredentials.mockResolvedValueOnce({ success: false, status: 401, error: "Unauthorized" });
+  expect(await store.dispatch(validateAndSaveApiCredentials(saved))).toBe(false);
+  expect(store.getState().settings).toMatchObject({ isTokenValidated: true, validationError: true });
+  bridge.clearCredentials.mockResolvedValueOnce({ success: false });
+  expect(await store.dispatch(clearApiCredentials())).toBe(false);
+  expect(store.getState().devices.devices).toHaveLength(1);
+  await store.dispatch(clearApiCredentials());
+  expect(store.getState().devices.devices).toHaveLength(0);
+  expect(store.getState().settings.hasCredentials).toBe(false);
+});
 
-  it('should handle setTheme', () => {
-    const actual = settingsReducer(initialState, setTheme('light'));
-    expect(actual.theme).toEqual('light');
-  });
+it("admits only one validation while changing screens", async () => {
+  const store = makeStore();
+  bridge.validateCredentials.mockResolvedValueOnce(reply);
+  const first = store.dispatch(validateAndSaveApiCredentials(saved));
+  const duplicate = store.dispatch(validateAndSaveApiCredentials(saved));
+  expect(await Promise.all([first, duplicate])).toEqual([true, false]);
+  expect(bridge.validateCredentials).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(store.getState())).not.toContain(saved.secret);
+});
+
+it("recovers after a transient error, without deleting credentials", async () => {
+  const store = makeStore();
+  bridge.getDevices.mockRejectedValueOnce(new Error("offline"));
+  await store.dispatch(loadApiCredentials());
+  expect(store.getState().settings).toMatchObject({ hasCredentials: true, isTokenValidated: false, validationMessage: "offline" });
+  await store.dispatch(testApiCredentials());
+  expect(store.getState().settings.isTokenValidated).toBe(true);
+});
+
+it("keeps legacy pins on failed migration and rejects invalid intervals", async () => {
+  const store = makeStore();
+  prefs.getAll.mockResolvedValueOnce({ pinnedEnvironmentDeviceId: "meter", pollingIntervalSeconds: 3000000, language: "ja" });
+  prefs.set.mockResolvedValueOnce({ success: false });
+  await store.dispatch(loadApiCredentials());
+  expect(prefs.delete).not.toHaveBeenCalled();
+  for (const seconds of [-1, 1.5, Infinity, NaN, 2147484]) store.dispatch(setPollingInterval(seconds));
+  expect(store.getState().settings).toMatchObject({ pollingIntervalSeconds: 60, pinnedEnvironmentDeviceIds: ["meter"], language: "ja" });
+  store.dispatch(setPollingInterval(0));
+  store.dispatch(setTheme("light"));
+  expect(store.getState().settings).toMatchObject({ pollingIntervalSeconds: 0, theme: "light" });
 });

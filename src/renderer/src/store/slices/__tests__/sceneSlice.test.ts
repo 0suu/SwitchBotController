@@ -1,5 +1,10 @@
 // src/renderer/src/store/slices/__tests__/sceneSlice.test.ts
+import { configureStore } from "@reduxjs/toolkit";
+import settings from "../settingsSlice";
+import { sessionChanged } from "../../session";
 import scenesReducer, {
+  fetchScenes,
+  executeScene,
   clearScenesState,
   setNightLightSceneForDevice,
   setSceneOrder,
@@ -20,6 +25,8 @@ describe('sceneSlice reducers', () => {
     sceneOrderLoaded: false,
     nightLightSceneMap: {},
     nightLightScenesLoaded: false,
+    sessionGeneration: 0,
+    fetchRequestId: null,
   };
 
   it('should handle initial state', () => {
@@ -118,4 +125,36 @@ describe('sceneSlice reducers', () => {
     });
     expect(actual.nightLightScenesLoaded).toBe(true);
   });
+});
+
+const sceneStore = () => {
+  const store = configureStore({ reducer: { settings, scenes: scenesReducer } });
+  store.dispatch(sessionChanged({ deviceList: [], infraredRemoteList: [] }));
+  return store;
+};
+
+it("shares the scene list across lights, caches an empty result and honors explicit refresh", async () => {
+  const store = sceneStore();
+  const bridge = jest.mocked(window.switchBotBridge);
+  bridge.getScenes.mockClear();
+  await Promise.all([store.dispatch(fetchScenes()), store.dispatch(fetchScenes())]);
+  await store.dispatch(fetchScenes());
+  expect(bridge.getScenes).toHaveBeenCalledTimes(1);
+  await store.dispatch(fetchScenes({ force: true }));
+  expect(bridge.getScenes).toHaveBeenCalledTimes(2);
+});
+
+it("ignores scene responses and execution notices from a previous account", async () => {
+  const store = sceneStore();
+  const bridge = jest.mocked(window.switchBotBridge);
+  bridge.executeScene.mockClear();
+  bridge.getScenes.mockResolvedValueOnce({ success: true, data: { statusCode: 100,
+    body: [{ sceneId: "old", sceneName: "Previous" }] } });
+  const loading = store.dispatch(fetchScenes());
+  const executing = store.dispatch(executeScene("old"));
+  const duplicate = store.dispatch(executeScene("old"));
+  store.dispatch(sessionChanged(null));
+  await Promise.all([loading, executing, duplicate]);
+  expect(bridge.executeScene).toHaveBeenCalledTimes(1);
+  expect(store.getState().scenes).toMatchObject({ scenes: [], lastExecutedSceneId: null, executingById: {} });
 });

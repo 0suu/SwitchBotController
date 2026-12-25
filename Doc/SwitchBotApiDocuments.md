@@ -1,5 +1,7 @@
 # SwitchBot API v1.1
 
+> Historical reference only. For current device types, fields and commands, see the [official API documentation](https://github.com/OpenWonderLabs/SwitchBotAPI) and the [controller support matrix](../DEVICE_SUPPORT_MATRIX.md).
+
 - [Introduction](#introduction)
 - [About the New Version](#about-the-new-version)
 - [Getting Started](#getting-started)

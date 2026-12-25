@@ -16,11 +16,11 @@ The author assumes no responsibility or liability for any issues, malfunctions, 
 - Send custom commands to infrared remote devices registered in SwitchBot
 - List and execute scenes with a single click
 - Store and validate API Token / Secret, configure polling interval, theme (light/dark/system), and language (en/ja)
-- Restore last opened screen and automatically poll device status in the background
+- Restore last opened screen and automatically poll device status while the window is visible
 
 ## Supported Devices
 
-See [Device Support Matrix / 対応デバイス一覧](DEVICE_SUPPORT_MATRIX.md) for the full list of devices from the official SwitchBot API documentation and their support status (`〇` / `△` / `?` / `×`) in this app.
+See [Device Support Matrix / 対応デバイス一覧](DEVICE_SUPPORT_MATRIX.md) for coverage of the [official SwitchBot API](https://github.com/OpenWonderLabs/SwitchBotAPI).
 
 ## Requirements
 - Node.js 24 recommended (Electron 45)
@@ -38,7 +38,8 @@ See [Device Support Matrix / 対応デバイス一覧](DEVICE_SUPPORT_MATRIX.md)
    - If validation succeeds, the app stores the credentials locally and automatically starts using them.
    - You can clear stored credentials at any time using `Clear Stored Credentials`.
 5. (Optional) Configure:
-   - **Polling Interval**: how often physical device statuses are refreshed (seconds). Set `0` to disable polling.
+   - **Polling Interval**: how often physical device statuses are refreshed (seconds). Set `0` to disable periodic polling. Initial, manual and post-command refreshes still work.
+   - While visible, the app adjusts the interval (minimum 60 seconds) to reserve roughly 3,000 of 10,000 daily requests for other uses. Settings shows the effective interval and an estimate excluding manual requests and other apps.
    - **Theme**: `Light`, `Dark`, or `Follow System`.
    - **Language**: `English` or `Japanese`.
 6. Switch to the `Devices` tab:
@@ -97,10 +98,9 @@ Dependency licenses are generated via `npm run build:licenses` (automatically ex
 - `src/api/` – SwitchBot API type definitions, helpers, and request wrappers.
 
 ## Security Notes
-- API Token and Secret Key are stored using `electron-store`.  
-  These values are not encrypted and can be read by the local OS user.
+The desktop app protects the validated pair with Electron `safeStorage`. On first access, it migrates an existing pair in the current configuration. If OS encryption fails, the original pair is retained. Check your OS keychain and retry. New credentials require working OS protection.
 
-Handle and distribute builds with the same level of care as any application that stores API credentials.
+Older app versions cannot read the migrated credentials. Re-enter them if you downgrade. Backups and legacy application folders are left untouched.
 
 ## License
 ISC License

@@ -3,6 +3,7 @@ import { switchBotApi } from "../../../../api/apiClient";
 import { SceneSummary } from "../../../../api/types";
 import { RootState } from "../store";
 import { isMockMode } from "../../../../appMode";
+import { sessionChanged } from "../session";
 
 export interface ScenesState {
   scenes: SceneSummary[];
@@ -16,6 +17,8 @@ export interface ScenesState {
   sceneOrderLoaded: boolean;
   nightLightSceneMap: Record<string, string | undefined>;
   nightLightScenesLoaded: boolean;
+  sessionGeneration: number;
+  fetchRequestId: string | null;
 }
 
 const SCENE_ORDER_STORAGE_KEY = "sceneOrder";
@@ -59,6 +62,8 @@ const initialState: ScenesState = {
   sceneOrderLoaded: false,
   nightLightSceneMap: {},
   nightLightScenesLoaded: false,
+  sessionGeneration: 0,
+  fetchRequestId: null,
 };
 
 export const loadSceneOrder = createAsyncThunk("scenes/loadSceneOrder", async () => {
@@ -94,48 +99,48 @@ export const loadNightLightSceneAssignments = createAsyncThunk(
   }
 );
 
-export const fetchScenes = createAsyncThunk("scenes/fetchScenes", async (_, { getState, rejectWithValue }) => {
-  const { settings } = getState() as RootState;
+export const fetchScenes = createAsyncThunk("scenes/fetchScenes", async (_options: { force?: boolean } | undefined, { getState, rejectWithValue }) => {
+  const { settings, scenes: sceneState } = getState() as RootState;
+  const sessionGeneration = sceneState.sessionGeneration;
   if (!isMockMode) {
-    if (!settings.apiToken || !settings.isTokenValidated) {
+    if (!settings.isTokenValidated) {
       return rejectWithValue("API credentials are not set or not validated. Please check settings.");
-    }
-    if (settings.apiToken && settings.apiSecret) {
-      switchBotApi.setCredentials(settings.apiToken, settings.apiSecret);
-    } else {
-      return rejectWithValue("API token or secret is missing.");
     }
   }
 
   try {
     const scenes = await switchBotApi.getScenes();
-    return scenes;
+    return { scenes, sessionGeneration };
   } catch (error: any) {
     return rejectWithValue(error.message || "Failed to fetch scenes");
   }
+}, {
+  condition: (options, { getState }) => {
+    const { scenes, settings } = getState() as RootState;
+    return !scenes.isLoading && (!!options?.force || scenes.lastFetched === null) && (isMockMode || settings.isTokenValidated);
+  },
 });
 
 export const executeScene = createAsyncThunk(
   "scenes/executeScene",
   async (sceneId: string, { getState, rejectWithValue }) => {
-    const { settings } = getState() as RootState;
+    const { settings, scenes } = getState() as RootState;
+    const sessionGeneration = scenes.sessionGeneration;
     if (!isMockMode) {
-      if (!settings.apiToken || !settings.isTokenValidated) {
-        return rejectWithValue({ sceneId, error: "API credentials are not set or not validated. Please check settings." });
-      }
-      if (settings.apiToken && settings.apiSecret) {
-        switchBotApi.setCredentials(settings.apiToken, settings.apiSecret);
-      } else {
-        return rejectWithValue({ sceneId, error: "API token or secret is missing." });
+      if (!settings.isTokenValidated) {
+      return rejectWithValue({ sceneId, error: "API credentials are not set or not validated. Please check settings.", sessionGeneration });
       }
     }
 
     try {
       await switchBotApi.executeScene(sceneId);
-      return { sceneId };
+      return { sceneId, sessionGeneration };
     } catch (error: any) {
-      return rejectWithValue({ sceneId, error: error.message || "Failed to execute scene" });
+      return rejectWithValue({ sceneId, error: error.message || "Failed to execute scene", sessionGeneration });
     }
+  },
+  {
+    condition: (sceneId, { getState }) => !(getState() as RootState).scenes.executingById[sceneId],
   }
 );
 
@@ -150,8 +155,12 @@ const scenesSlice = createSlice({
     clearSceneExecutionError: (state, action: PayloadAction<string>) => {
       delete state.executionErrorById[action.payload];
     },
+    consumeLastExecutedScene: (state, action: PayloadAction<string>) => {
+      if (state.lastExecutedSceneId === action.payload) state.lastExecutedSceneId = null;
+    },
     clearScenesState: (state) => ({
       ...initialState,
+      sessionGeneration: state.sessionGeneration + 1,
       nightLightSceneMap: { ...state.nightLightSceneMap },
       nightLightScenesLoaded: state.nightLightScenesLoaded,
       sceneOrder: [...state.sceneOrder],
@@ -175,19 +184,35 @@ const scenesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchScenes.pending, (state) => {
+      .addCase(sessionChanged, (state) => {
+        state.sessionGeneration += 1;
+        state.scenes = [];
+        state.isLoading = false;
+        state.error = null;
+        state.fetchRequestId = null;
+        state.lastFetched = null;
+        state.executingById = {};
+        state.executionErrorById = {};
+        state.lastExecutedSceneId = null;
+      })
+      .addCase(fetchScenes.pending, (state, action) => {
         state.isLoading = true;
         state.error = null;
+        state.fetchRequestId = action.meta.requestId;
       })
-      .addCase(fetchScenes.fulfilled, (state, action: PayloadAction<SceneSummary[]>) => {
-        state.scenes = action.payload;
+      .addCase(fetchScenes.fulfilled, (state, action) => {
+        if (action.payload.sessionGeneration !== state.sessionGeneration || state.fetchRequestId !== action.meta.requestId) return;
+        state.scenes = action.payload.scenes;
         state.isLoading = false;
         state.error = null;
         state.lastFetched = Date.now();
+        state.fetchRequestId = null;
       })
       .addCase(fetchScenes.rejected, (state, action) => {
+        if (state.fetchRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = (action.payload as string) || action.error.message || "Failed to fetch scenes";
+        state.fetchRequestId = null;
       });
 
     builder
@@ -197,14 +222,16 @@ const scenesSlice = createSlice({
         delete state.executionErrorById[sceneId];
         state.lastExecutedSceneId = null;
       })
-      .addCase(executeScene.fulfilled, (state, action: PayloadAction<{ sceneId: string }>) => {
+      .addCase(executeScene.fulfilled, (state, action) => {
+        if (action.payload.sessionGeneration !== state.sessionGeneration) return;
         const { sceneId } = action.payload;
         delete state.executingById[sceneId];
         delete state.executionErrorById[sceneId];
         state.lastExecutedSceneId = sceneId;
       })
       .addCase(executeScene.rejected, (state, action) => {
-        const payload = action.payload as { sceneId?: string; error?: string } | undefined;
+        const payload = action.payload as { sceneId?: string; error?: string; sessionGeneration?: number } | undefined;
+        if (payload?.sessionGeneration !== undefined && payload.sessionGeneration !== state.sessionGeneration) return;
         const sceneId = payload?.sceneId ?? action.meta.arg;
         const errorMessage = payload?.error || action.error.message || "Failed to execute scene";
 
@@ -236,6 +263,7 @@ const scenesSlice = createSlice({
 export const {
   clearSceneErrors,
   clearSceneExecutionError,
+  consumeLastExecutedScene,
   clearScenesState,
   setSceneOrder,
   setNightLightSceneForDevice

@@ -1,5 +1,6 @@
 import React, { useSyncExternalStore, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useMemo } from "react";
+import { shallowEqual, useDispatch, useSelector } from "react-redux";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
@@ -17,21 +18,14 @@ import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
 import { useTheme } from "@mui/material/styles";
 
-import { AppDispatch } from "../store/store";
-import { selectAllDevices, selectDeviceStatusMap } from "../store/slices/deviceSlice";
+import { AppDispatch, RootState } from "../store/store";
+import { selectAllDevices } from "../store/slices/deviceSlice";
 import {
   selectPinnedEnvironmentDeviceIds,
   setPinnedEnvironmentDeviceIds,
 } from "../store/slices/settingsSlice";
-import { findDeviceDefinition, getStatusFieldsForDevice } from "../deviceDefinitions";
+import { getStatusFieldsForDevice, supportsEnvironmentStatus } from "../deviceDefinitions";
 import { useTranslation } from "../useTranslation";
-
-/**
- * Device definition keys eligible for pinning to the top status bar.
- * Plug is filtered to Plug Mini below because legacy Plug does not report power.
- */
-const STATUS_BAR_DEVICE_KEYS = new Set(["meter", "hub2", "hub3", "plug"]);
-const isPlugMiniDeviceType = (deviceType?: string) => (deviceType ?? "").toLowerCase().includes("plug mini");
 
 const getSnapshot = () => window.innerWidth;
 const getServerSnapshot = () => 1024;
@@ -45,7 +39,6 @@ export const EnvironmentStatusBar: React.FC = () => {
   const dispatch: AppDispatch = useDispatch();
   const { t } = useTranslation();
   const devices = useSelector(selectAllDevices);
-  const statusMap = useSelector(selectDeviceStatusMap);
   const pinnedIds = useSelector(selectPinnedEnvironmentDeviceIds);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
 
@@ -56,48 +49,50 @@ export const EnvironmentStatusBar: React.FC = () => {
   const lg = theme.breakpoints.values.lg;
   const maxVisible = width >= lg ? 4 : width >= md ? 3 : width >= sm ? 2 : 1;
 
-  const candidateDevices = devices.filter((device) => {
-    const def = findDeviceDefinition(device.deviceType);
-    if (!def || !STATUS_BAR_DEVICE_KEYS.has(def.key)) return false;
-    if (def.key === "plug") return isPlugMiniDeviceType(device.deviceType);
-    return true;
-  });
+  const candidateDevices = useMemo(
+    () => devices.filter((device) => supportsEnvironmentStatus(device.deviceType, !!(device as any).isInfraredRemote)),
+    [devices]
+  );
+  const statusDeviceIds = useMemo(() => candidateDevices.map((device) => device.deviceId), [candidateDevices]);
+  const statusMap = useSelector((state: RootState) => {
+    const next: Record<string, RootState["devices"]["deviceStatuses"][string]> = {};
+    statusDeviceIds.forEach((deviceId) => {
+      next[deviceId] = state.devices.deviceStatuses[deviceId];
+    });
+    return next;
+  }, shallowEqual);
+  const devicesById = useMemo(() => new Map(devices.map((device) => [device.deviceId, device])), [devices]);
+  const candidatesById = useMemo(() => new Map(candidateDevices.map((device) => [device.deviceId, device])), [candidateDevices]);
 
   // Nothing to show if no pin-eligible devices exist
   if (candidateDevices.length === 0) return null;
 
   const pinnedDevices = pinnedIds
-    .map((id) => candidateDevices.find((d) => d.deviceId === id))
+    .map((id) => candidatesById.get(id))
     .filter((d): d is (typeof candidateDevices)[number] => Boolean(d));
 
   const getFormattedValue = (
     deviceId: string,
-    fieldKey: string,
-    options: { allowDerived?: boolean } = {}
+    fieldKey: string
   ): string | undefined => {
-    const device = devices.find((d) => d.deviceId === deviceId);
+    const device = devicesById.get(deviceId);
     if (!device) return undefined;
     const statusFields = getStatusFieldsForDevice(device.deviceType);
     const field = statusFields.find((f) => f.key === fieldKey);
     if (!field) return undefined;
     const status = statusMap[deviceId];
     const raw = status ? (status as any)[field.key] : undefined;
-    if (raw === undefined || raw === null) {
-      if (options.allowDerived && field.formatter) {
-        const derived = field.formatter(raw, status);
-        return derived === undefined || derived === null ? undefined : String(derived);
-      }
-      return undefined;
-    }
-    return field.formatter ? String(field.formatter(raw, status)) : String(raw);
+    if (raw === undefined || raw === null) return undefined;
+    const formatted = field.formatter ? field.formatter(raw, status) : raw;
+    return formatted === undefined || formatted === null ? undefined : String(formatted);
   };
 
-  const getDeviceKey = (deviceType?: string) => findDeviceDefinition(deviceType)?.key;
+  const hasClimateReadings = (deviceType?: string) =>
+    getStatusFieldsForDevice(deviceType).some((field) => ["temperature", "humidity", "CO2"].includes(field.key));
 
   const getDeviceSummary = (deviceId: string, deviceType: string | undefined): string => {
-    const key = getDeviceKey(deviceType);
-    if (key === "plug") {
-      return getFormattedValue(deviceId, "power", { allowDerived: true }) ?? "—";
+    if (!hasClimateReadings(deviceType)) {
+      return getFormattedValue(deviceId, "power") ?? "—";
     }
     const temp = getFormattedValue(deviceId, "temperature");
     const hum = getFormattedValue(deviceId, "humidity");
@@ -121,9 +116,8 @@ export const EnvironmentStatusBar: React.FC = () => {
   };
 
   const renderDeviceReadings = (deviceId: string, deviceType: string | undefined) => {
-    const key = getDeviceKey(deviceType);
-    if (key === "plug") {
-      const power = getFormattedValue(deviceId, "power", { allowDerived: true });
+    if (!hasClimateReadings(deviceType)) {
+      const power = getFormattedValue(deviceId, "power");
       if (!power) return null;
       return (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.3 }}>
