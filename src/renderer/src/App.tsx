@@ -31,12 +31,12 @@ import {
 import {
   loadDeviceOrder,
   pollAllDeviceStatuses,
-  selectAllDevices,
+  selectPollingDeviceCount,
 } from "./store/slices/deviceSlice";
 import { loadNightLightSceneAssignments, loadSceneOrder } from "./store/slices/sceneSlice";
 import { isMockMode } from "../../appMode";
 import { useTranslation } from "./useTranslation";
-import { getEffectivePollingIntervalSeconds, getPollTargets } from "./devicePolling";
+import { getEffectivePollingIntervalSeconds } from "./devicePolling";
 
 type View = "list" | "detail" | "settings" | "scenes";
 const VIEW_STORAGE_KEY = "lastView";
@@ -52,8 +52,7 @@ function App() {
   const isTokenValid = useSelector(selectIsTokenValidated);
   const { initialized, validationMessage, validationError, hasCredentials, authBusy, language } = useSelector((state: RootState) => state.settings);
   const pollingIntervalSetting = useSelector(selectPollingInterval); // In seconds
-  const devicesInList = useSelector(selectAllDevices); // To check if there are devices to poll
-  const statusDeviceCount = useMemo(() => getPollTargets(devicesInList).length, [devicesInList]);
+  const statusDeviceCount = useSelector(selectPollingDeviceCount);
   const effectivePollingInterval = getEffectivePollingIntervalSeconds(pollingIntervalSetting, statusDeviceCount);
   const sessionGeneration = useSelector((state: RootState) => state.devices.sessionGeneration);
   const lastPoll = useRef<{ generation: number; at: number } | null>(null);

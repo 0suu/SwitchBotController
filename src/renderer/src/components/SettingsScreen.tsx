@@ -23,8 +23,9 @@ import {
   selectTheme,
   setTheme,
 } from "../store/slices/settingsSlice"; // Adjust path
+import { selectPollingDeviceCount } from "../store/slices/deviceSlice";
 import {
-  estimateDailyPollingRequests, getEffectivePollingIntervalSeconds, getPollTargets, isValidPollingInterval,
+  estimateDailyPollingRequests, getEffectivePollingIntervalSeconds, isValidPollingInterval,
   MAX_DAILY_API_REQUESTS
 } from "../devicePolling";
 import { useUpdater } from "../hooks/useUpdater";
@@ -45,7 +46,7 @@ export const SettingsScreen: React.FC = () => {
   const [secretInput, setSecretInput] = useState("");
   const [pollingInput, setPollingInput] = useState(String(pollingInterval));
   const canSaveInterval = pollingInput.trim() !== "" && isValidPollingInterval(Number(pollingInput));
-  const pollCount = useSelector((state: RootState) => getPollTargets(state.devices.devices).length);
+  const pollCount = useSelector(selectPollingDeviceCount);
   const effectiveInterval = getEffectivePollingIntervalSeconds(Number(pollingInput), pollCount);
   const estimate = estimateDailyPollingRequests(pollCount, effectiveInterval);
   const { state: update, run } = useUpdater();
