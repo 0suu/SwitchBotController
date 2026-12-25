@@ -9,69 +9,18 @@ on:
         type: string
 
 permissions:
-  contents: write   # needed to create GitHub Releases
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
 
 jobs:
-  prepare-release:
-    runs-on: ubuntu-latest
-    outputs:
-      release_sha: ${{ steps.release-ref.outputs.release_sha }}
-      version: ${{ steps.release-ref.outputs.version }}
-    env:
-      RELEASE_VERSION: ${{ inputs.version }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Validate release branch and version
-        shell: bash
-        run: |
-          if [[ "${{ github.ref_type }}" != "branch" ]]; then
-            echo "Release workflow must be run from a branch."
-            exit 1
-          fi
-          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Version must be semver without a leading v, e.g. 1.2.0 or 1.2.0-beta.1"
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "$RELEASE_VERSION" >/dev/null 2>&1; then
-            echo "Tag $RELEASE_VERSION already exists."
-            exit 1
-          fi
-
-      - name: Set package version
-        shell: bash
-        run: npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
-
-      - name: Commit and tag release version
-        id: release-ref
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if ! git diff --quiet -- package.json package-lock.json; then
-            git add package.json package-lock.json
-            git commit -m "chore: release $RELEASE_VERSION"
-          fi
-
-          git tag "$RELEASE_VERSION"
-          git push origin "HEAD:${{ github.ref_name }}"
-          git push origin "$RELEASE_VERSION"
-          echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
-
-  release:
-    needs: prepare-release
+  package:
+    if: github.ref_type == 'branch'
     strategy:
       matrix:
         include:
@@ -79,33 +28,80 @@ jobs:
             platform: win
           - os: macos-latest
             platform: mac
-
     runs-on: ${{ matrix.os }}
-    env:
-      RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          ref: ${{ needs.prepare-release.outputs.release_sha }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
+          node-version: 24
           cache: npm
+      - name: Validate and set version locally
+        shell: bash
+        run: |
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
+          npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Package without publishing
+        run: npx electron-builder --${{ matrix.platform }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/*.yml
+            !release/builder-*.yml
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests
-        run: npm test
-
-      - name: Build application
-        run: npm run build
-
-      - name: Package & publish to GitHub Releases
-        run: npx electron-builder --${{ matrix.platform }} --publish always
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: release
+      - name: Verify artifacts and create a single draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for extension in exe dmg zip yml; do
+            compgen -G "release/*.$extension" >/dev/null || exit 1
+          done
+          test "$(find release -maxdepth 1 -name '*.yml' | wc -l)" -ge 2
+          npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
+          git add package.json package-lock.json
+          if git rev-parse --verify --quiet "refs/tags/$RELEASE_VERSION"; then
+            # A retry may resume the exact same draft, never a different build or published version.
+            tag_sha=$(git rev-parse "$RELEASE_VERSION^{commit}")
+            [[ "$tag_sha" == "$GITHUB_SHA" || "$(git rev-parse "$tag_sha^")" == "$GITHUB_SHA" ]]
+            git diff --exit-code --cached "$tag_sha"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git diff --cached --quiet || git commit -m "chore: release $RELEASE_VERSION"
+            git tag "$RELEASE_VERSION"
+            git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/$RELEASE_VERSION"
+          fi
+          if gh release view "$RELEASE_VERSION" --json isDraft > draft.json; then
+            jq -e .isDraft draft.json
+            gh release upload "$RELEASE_VERSION" release/* --clobber
+          else
+            gh release create "$RELEASE_VERSION" release/* --verify-tag --draft --generate-notes
+          fi

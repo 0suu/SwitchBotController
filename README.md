@@ -103,7 +103,7 @@ fork したリポジトリのブランチをデプロイする場合は、`repos
 Cloudflare Pages 上の preview branch 名を `ref` と分けたい場合は、`pages_branch` を指定します。
 
 ## 必要環境
-- Node.js 20 以上推奨（Electron 36 ベース）
+- Node.js 24 推奨（Electron 45 ベース）
 - npm
 - SwitchBot アカウントの API Token / Secret（アプリ内「Settings」で入力・検証）
 
