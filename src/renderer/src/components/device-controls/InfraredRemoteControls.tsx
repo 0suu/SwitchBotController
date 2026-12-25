@@ -94,7 +94,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
                 setDraft((current) => ({ ...current, acTemperature: v as number }))
               }
               valueLabelDisplay="auto"
-              aria-label="AC temperature"
+              aria-label={t("AC temperature")}
               disabled={controlsDisabled}
             />
           </Box>
@@ -182,13 +182,13 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
           sx={{ width: "100%", maxWidth: maxControlWidth }}
         >
           <TextField
-            label="Channel number"
+            label={t("Channel number")}
             size="small"
             value={tvChannel}
             onChange={(e) =>
               setDraft((current) => ({ ...current, tvChannel: e.target.value }))
             }
-            placeholder="e.g. 15"
+            placeholder={t("e.g. 15")}
           />
           <Button
             size="small"
@@ -197,7 +197,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
             onClick={() => sendCommand("SetChannel", tvChannel.trim())}
             sx={{ alignSelf: "flex-start" }}
           >
-            Set channel
+            {t("Set channel")}
           </Button>
         </Stack>
       )}

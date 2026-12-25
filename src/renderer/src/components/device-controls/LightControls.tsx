@@ -61,6 +61,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
     color: "#ffffff",
   });
   const { brightness, colorTemp, color } = draft;
+  const rgb = hexToRgbParameter(color);
 
   // Night light scene logic
   const scenes = useSelector(selectScenes);
@@ -153,7 +154,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Lighting" dense={dense} />
+      <SectionLabel label={t("Lighting")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -191,7 +192,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            Toggle
+            {t("Toggle")}
           </Button>
         )}
         {isCeilingLight && (
@@ -220,7 +221,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
           )}
           {nightLightExecutionError && (
             <Typography variant="caption" color="error">
-              {nightLightExecutionError}
+              {t(nightLightExecutionError)}
             </Typography>
           )}
         </Stack>
@@ -228,7 +229,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
       {supportsLightBrightness && (
         <Box sx={sliderContainerSx}>
           <Typography variant="caption" color="text.secondary">
-            Brightness
+            {t("Brightness")}
           </Typography>
           <Slider
             size="small"
@@ -242,7 +243,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
               sendCommand(COMMAND_SET_BRIGHTNESS, Math.round(value as number))
             }
             valueLabelDisplay="auto"
-            aria-label="Brightness"
+            aria-label={t("Brightness")}
             disabled={controlsDisabled}
           />
         </Box>
@@ -250,7 +251,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
       {supportsLightColorTemperature && (
         <Box sx={sliderContainerSx}>
           <Typography variant="caption" color="text.secondary">
-            Color temperature (2700-6500K)
+            {t("Color temperature (2700-6500K)")}
           </Typography>
           <Slider
             size="small"
@@ -268,7 +269,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
               )
             }
             valueLabelDisplay="auto"
-            aria-label="Color temperature"
+            aria-label={t("Color temperature")}
             disabled={controlsDisabled}
           />
         </Box>
@@ -281,20 +282,21 @@ export const LightControls: React.FC<DeviceControlProps> = ({
           sx={{ width: "100%", maxWidth: maxControlWidth }}
         >
           <TextField
-            label="Color (#RRGGBB)"
+            label={t("Color (#RRGGBB)")}
             size="small"
             value={color}
+            error={!rgb}
+            helperText={!rgb && t("Enter a color in #RRGGBB format")}
             onChange={(e) =>
               setDraft((current) => ({ ...current, color: e.target.value }))
             }
-            sx={{ minWidth: 180, maxWidth: compactInputWidth }}
+            sx={{ minWidth: 0, flex: 1, maxWidth: compactInputWidth }}
           />
           <Button
             size="small"
             variant="outlined"
-            disabled={controlsDisabled}
+            disabled={controlsDisabled || !rgb}
             onClick={() => {
-              const rgb = hexToRgbParameter(color);
               if (rgb) sendCommand(COMMAND_SET_COLOR, rgb);
             }}
           >
@@ -349,7 +351,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
           </Stack>
           {scenesError && (
             <Typography variant="caption" color="error">
-              {scenesError}
+              {t(scenesError)}
             </Typography>
           )}
         </Stack>

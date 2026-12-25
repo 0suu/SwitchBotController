@@ -34,6 +34,7 @@ import {
   selectAllDevices,
 } from "./store/slices/deviceSlice";
 import { loadNightLightSceneAssignments, loadSceneOrder } from "./store/slices/sceneSlice";
+import { isMockMode } from "../../appMode";
 import { useTranslation } from "./useTranslation";
 import { getEffectivePollingIntervalSeconds, getPollTargets } from "./devicePolling";
 
@@ -172,14 +173,14 @@ function App() {
       <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh", bgcolor: "background.default" }}>
         <HideOnScroll>
           <AppBar position="fixed" color="default" elevation={0}>
-            <Toolbar>
-              <Typography variant="h6" component="div" sx={{ fontWeight: "bold", letterSpacing: -0.5 }}>
+            <Toolbar sx={{ flexWrap: { xs: "wrap", md: "nowrap" }, py: { xs: 1, md: 0 }, gap: 1 }}>
+              <Typography variant="h6" component="div" noWrap sx={{ fontWeight: "bold", letterSpacing: -0.5, fontSize: { xs: 16, md: 20 } }}>
                 {t("App Title")}
               </Typography>
-              <Box sx={{ flexGrow: 1, display: "flex", justifyContent: "center" }}>
+              <Box sx={{ flex: "1 1 0", minWidth: 0, display: "flex", justifyContent: "center" }}>
                 <EnvironmentStatusBar />
               </Box>
-              <Box sx={{ display: 'flex', gap: 1 }}>
+              <Box sx={{ display: "flex", gap: 1, width: { xs: "100%", md: "auto" }, justifyContent: "center" }}>
                 <Button
                   disabled={authBusy}
                   color={currentView === "list" ? "primary" : "inherit"}
@@ -208,8 +209,9 @@ function App() {
             </Toolbar>
           </AppBar>
         </HideOnScroll>
-        <Toolbar /> {/* Spacer to prevent content from being hidden behind fixed AppBar */}
-        <Container component="main" maxWidth="lg" sx={{ flexGrow: 1, py: 4 }}>
+        <Toolbar sx={{ minHeight: { xs: 100, md: 64 } }} />
+        <Container component="main" maxWidth="lg" sx={{ flexGrow: 1, py: { xs: 2, md: 4 } }}>
+          {isMockMode && <Alert severity="info" sx={{ mb: 2 }}>{t("Demo only")}</Alert>}
           {!initialized ? <LinearProgress /> :
             !isTokenValid && validationError && validationMessage && currentView !== "settings" ?
               <Alert severity="error" action={<Button disabled={authBusy} onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>}>

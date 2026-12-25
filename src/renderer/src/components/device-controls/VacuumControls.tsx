@@ -30,7 +30,7 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Vacuum" dense={dense} />
+      <SectionLabel label={t("Vacuum")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -64,7 +64,7 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
       </Box>
       <Box sx={sliderContainerSx}>
         <Typography variant="caption" color="text.secondary">
-          Suction power (PowLevel 0-3)
+          {t("Suction power (PowLevel 0-3)")}
         </Typography>
         <Slider
           size="small"
@@ -82,7 +82,7 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
             sendCommand("PowLevel", clamp(value as number, 0, 3))
           }
           valueLabelDisplay="auto"
-          aria-label="Vacuum suction level"
+          aria-label={t("Vacuum suction level")}
           disabled={controlsDisabled}
         />
       </Box>

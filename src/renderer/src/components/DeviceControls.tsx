@@ -303,7 +303,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
         {isSending && <LinearProgress sx={{ mb: 1 }} />}
         {deviceError && (
           <Alert severity="error" sx={{ mb: 1 }}>
-            {deviceError}
+            {t(deviceError)}
           </Alert>
         )}
         <Stack spacing={dense ? 0.6 : 1.2}>
@@ -343,7 +343,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
       {isSending && <LinearProgress sx={{ mb: 1 }} />}
       {deviceError && (
         <Alert severity="error" sx={{ mb: 1 }}>
-          {deviceError}
+          {t(deviceError)}
         </Alert>
       )}
 

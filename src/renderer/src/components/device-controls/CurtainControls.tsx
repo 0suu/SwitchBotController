@@ -35,7 +35,7 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Curtain / Blind" dense={dense} />
+      <SectionLabel label={t("Curtain / Blind")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -44,7 +44,7 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
           disabled={controlsDisabled}
           fullWidth
         >
-          Open
+          {t("Open")}
         </Button>
         <Button
           size="small"
@@ -53,7 +53,7 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
           disabled={controlsDisabled}
           fullWidth
         >
-          Pause
+          {t("Pause")}
         </Button>
         <Button
           size="small"
@@ -63,7 +63,7 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
           disabled={controlsDisabled}
           fullWidth
         >
-          Close
+          {t("Close")}
         </Button>
       </Box>
       <Box sx={sliderContainerSx}>
@@ -84,11 +84,11 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
           }
           valueLabelDisplay="auto"
           valueLabelFormat={sliderLabel}
-          aria-label="Curtain position"
+          aria-label={t("Curtain position")}
           disabled={controlsDisabled}
         />
         <Typography variant="caption" color="text.secondary">
-          Adjust position (0-100). Applies on release.
+          {t("Adjust position (0-100). Applies on release.")}
         </Typography>
       </Box>
     </>

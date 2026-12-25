@@ -1,6 +1,6 @@
-
 import React, { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
 import Button from "@mui/material/Button";
@@ -28,6 +28,8 @@ import { useTranslation } from "../useTranslation";
 import SwapVertIcon from "@mui/icons-material/SwapVert";
 import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import { AnyDevice } from "../../../api/types";
+
+const PAGE_SIZE = 12;
 
 // Animation variants
 const containerVariants = {
@@ -62,6 +64,8 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const error = useSelector(selectDevicesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const apiTokenSet = useSelector(selectHasCredentials);
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -97,6 +101,15 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
     () => orderedDevices.filter((device) => !shouldHideDevice(device.deviceType)),
     [orderedDevices]
   );
+
+  // Reordering always operates on the complete list, independent of search and pagination.
+  const matches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return filteredDevices;
+    return filteredDevices.filter(device =>
+      [device.deviceName, device.deviceType].some(value => value?.toLowerCase().includes(needle))
+    );
+  }, [filteredDevices, query]);
 
   const filteredDeviceMap = useMemo(() => {
     const map = new Map<string, AnyDevice>();
@@ -224,6 +237,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   };
 
   const startReorder = () => {
+    setQuery("");
     setReorderList(filteredDevices.map((device) => device.deviceId));
     setIsReorderMode(true);
   };
@@ -267,7 +281,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
 
   return (
     <Container maxWidth="xl" sx={{ mt: 2 }}>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 4 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 3 }}>
         <Box>
           <Typography variant="h4" component="h1" fontWeight="bold" gutterBottom>
             {t("Device List")}
@@ -297,6 +311,17 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
           </Button>
         </Box>
       </Box>
+
+      {!isReorderMode && filteredDevices.length > 0 && (
+        <TextField fullWidth type="search" size="small" label={t("Filter devices")}
+          value={query} sx={{ mb: 3 }} onChange={event => {
+            setQuery(event.target.value);
+            setLimit(PAGE_SIZE);
+          }} />
+      )}
+      {!isReorderMode && filteredDevices.length > 0 && matches.length === 0 && (
+        <Typography role="status">{t("No matching devices")}</Typography>
+      )}
 
       {isReorderMode && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -329,7 +354,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
               ? reorderList
                 .map((deviceId) => filteredDeviceMap.get(deviceId))
                 .filter((device): device is AnyDevice => !!device)
-              : filteredDevices
+              : matches.slice(0, limit)
             ).map((device) => (
               <motion.div variants={itemVariants} layout={shouldAnimateLayout} key={device.deviceId}>
                 <Box
@@ -376,6 +401,13 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
           </AnimatePresence>
         </Box>
       </motion.div>
+      {!isReorderMode && limit < matches.length && (
+        <Box sx={{ textAlign: "center", mt: 3 }}>
+          <Button variant="outlined" onClick={() => setLimit(current => current + PAGE_SIZE)}>
+            {t("Show more devices")} ({limit} / {matches.length})
+          </Button>
+        </Box>
+      )}
     </Container>
   );
 };

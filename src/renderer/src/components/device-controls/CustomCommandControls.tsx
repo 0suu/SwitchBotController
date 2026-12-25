@@ -46,7 +46,7 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
           value={customCommand}
           onChange={(e) => setCustomCommand(e.target.value)}
           placeholder={
-            isInfraredRemote ? "e.g. customButtonName" : "e.g. toggle, refresh"
+            isInfraredRemote ? t("e.g. customButtonName") : t("e.g. toggle, refresh")
           }
           fullWidth
         />
@@ -57,8 +57,8 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
           onChange={(e) => setCustomParameter(e.target.value)}
           placeholder={
             isInfraredRemote
-              ? "default or command-specific"
-              : "default, 0,ff,50, etc."
+              ? t("default or command-specific")
+              : t("default, 0,ff,50, etc.")
           }
           fullWidth
         />
@@ -72,19 +72,19 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
               setCustomCommandType(e.target.value as CommandType)
             }
           >
-            <MenuItem value={COMMAND_TYPE_COMMAND}>command</MenuItem>
+            <MenuItem value={COMMAND_TYPE_COMMAND}>{t("command")}</MenuItem>
             <MenuItem value={COMMAND_TYPE_CUSTOMIZE}>
-              customize (for user-defined buttons)
+              {t("customize (for user-defined buttons)")}
             </MenuItem>
           </TextField>
         )}
         <Button
           variant="outlined"
           size="small"
-          disabled={!customCommand || controlsDisabled}
+          disabled={!customCommand.trim() || controlsDisabled}
           onClick={() =>
             sendCommand(
-              customCommand,
+              customCommand.trim(),
               customParameter || DEFAULT_PARAMETER,
               isInfraredRemote ? customCommandType : undefined
             )

@@ -26,7 +26,7 @@ export const LockControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Lock" dense={dense} />
+      <SectionLabel label={t("Lock")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -55,7 +55,7 @@ export const LockControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            Deadbolt
+            {t("Deadbolt")}
           </Button>
         )}
       </Box>
