@@ -1,8 +1,10 @@
 import React from "react";
-import { Box, Button, Slider, Typography } from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
-import { clamp, SectionLabel } from "./utils";
+import { getCommandRange } from "../../deviceDefinitions";
+import { CommandSlider } from "./CommandSlider";
+import { SectionLabel } from "./utils";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 import {
   COMMAND_SET_POSITION,
@@ -17,8 +19,9 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
   dense,
 }) => {
   const { t } = useTranslation();
+  const range = getCommandRange(device.deviceType, COMMAND_SET_POSITION);
   const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "curtain", {
-    position: 50,
+    position: range?.defaultValue ?? range?.min ?? 0,
   });
   const { position } = draft;
   const gridColumns = dense ? 2 : 3;
@@ -31,7 +34,6 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
     maxWidth: maxControlWidth,
   };
   const sliderContainerSx = { width: "100%", maxWidth: maxControlWidth };
-  const sliderLabel = (value: number) => `${value}`;
 
   return (
     <>
@@ -66,31 +68,21 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
           {t("Close")}
         </Button>
       </Box>
-      <Box sx={sliderContainerSx}>
-        <Slider
-          size="small"
-          value={position}
-          min={0}
-          max={100}
-          step={1}
-          onChange={(_, value) =>
-            setDraft((current) => ({ ...current, position: value as number }))
-          }
-          onChangeCommitted={(_, value) =>
-            sendCommand(
-              COMMAND_SET_POSITION,
-              `0,ff,${clamp(value as number, 0, 100)}`
-            )
-          }
-          valueLabelDisplay="auto"
-          valueLabelFormat={sliderLabel}
-          aria-label={t("Curtain position")}
-          disabled={controlsDisabled}
-        />
-        <Typography variant="caption" color="text.secondary">
-          {t("Adjust position (0-100). Applies on release.")}
-        </Typography>
-      </Box>
+      {range && (
+        <Box sx={sliderContainerSx}>
+          <CommandSlider
+            range={range}
+            label={t("Curtain position")}
+            value={position}
+            onChange={value => setDraft(current => ({ ...current, position: value }))}
+            onCommit={value => sendCommand(COMMAND_SET_POSITION, value)}
+            disabled={controlsDisabled}
+          />
+          <Typography variant="caption" color="text.secondary">
+            {t("Applies on release.")}
+          </Typography>
+        </Box>
+      )}
     </>
   );
 };

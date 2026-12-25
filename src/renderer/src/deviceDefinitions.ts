@@ -24,6 +24,8 @@ export type ParameterSpec =
       defaultValue?: number;
       mapValue?: (value: number) => any;
       displayFormatter?: (value: number) => string;
+      /** Dedicated buttons can send a preset instead of the slider value. */
+      presets?: Array<{ label: string; parameter: (value: number) => unknown }>;
     }
   | {
       type: "enum";
@@ -207,6 +209,11 @@ const keyManagementCommands: DeviceCommandDefinition[] = [
   },
 ];
 
+const humidityPreset = (label: string, mode: number) => ({
+  label,
+  parameter: (targetHumidify: number) => ({ mode, targetHumidify }),
+});
+
 const definitions: DeviceDefinition[] = [
   {
     key: "bot",
@@ -243,6 +250,7 @@ const definitions: DeviceDefinition[] = [
           max: 100,
           step: 1,
           defaultValue: 50,
+          unit: "%",
           mapValue: (value) => `0,ff,${Math.round(value)}`,
           displayFormatter: (value) => `${Math.round(value)}%`,
         },
@@ -661,10 +669,13 @@ const definitions: DeviceDefinition[] = [
         label: "Set Mode",
         command: COMMAND_SET_MODE,
         parameter: {
-          type: "text",
-          defaultValue: "auto",
-          placeholder: "auto / 101 / 102 / 103 / 0-100",
-          helperText: "Auto or atomization 34/67/100% (101-103) or 0-100",
+          type: "range", min: 0, max: 100, unit: "%", defaultValue: 50,
+          presets: [
+            { label: "Auto", parameter: () => "auto" },
+            { label: "Low", parameter: () => "101" },
+            { label: "Medium", parameter: () => "102" },
+            { label: "High", parameter: () => "103" },
+          ],
         },
       },
     ],
@@ -692,11 +703,13 @@ const definitions: DeviceDefinition[] = [
         label: "Set Mode",
         command: COMMAND_SET_MODE,
         parameter: {
-          type: "text",
-          defaultValue: '{"mode":1,"targetHumidify":60}',
-          parseAsJson: true,
-          multiline: false,
-          helperText: "mode 1-8, targetHumidify 0-100",
+          type: "range", min: 0, max: 100, unit: "%", defaultValue: 60,
+          presets: [
+            humidityPreset("Auto", 7), humidityPreset("Humidity", 5),
+            humidityPreset("Sleep", 6), humidityPreset("Dry", 8),
+            humidityPreset("Level 4", 1), humidityPreset("Level 3", 2),
+            humidityPreset("Level 2", 3), humidityPreset("Level 1", 4),
+          ],
         },
       },
       {
@@ -705,8 +718,8 @@ const definitions: DeviceDefinition[] = [
         parameter: {
           type: "enum",
           options: [
-            { label: "Enable", value: true },
-            { label: "Disable", value: false },
+            { label: "Child Lock On", value: true },
+            { label: "Child Lock Off", value: false },
           ],
           defaultValue: true,
         },
@@ -810,9 +823,9 @@ const definitions: DeviceDefinition[] = [
         parameter: {
           type: "enum",
           options: [
-            { label: "Off", value: "off" },
-            { label: "Bright", value: "1" },
-            { label: "Dim", value: "2" },
+            { label: "Nightlight Off", value: "off" },
+            { label: "Nightlight Bright", value: "1" },
+            { label: "Nightlight Dim", value: "2" },
           ],
           defaultValue: "off",
         },
@@ -1039,11 +1052,11 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 1, max: 100, defaultValue: 80 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 1, max: 100, defaultValue: 80 } },
       {
         label: "Color Temperature",
         command: COMMAND_SET_COLOR_TEMPERATURE,
-        parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000, displayFormatter: (v) => `${Math.round(v)}K` },
+        parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000, displayFormatter: (v) => `${Math.round(v)}K` },
       },
     ],
     statusFields: [
@@ -1066,13 +1079,13 @@ const definitions: DeviceDefinition[] = [
       {
         label: "Brightness",
         command: COMMAND_SET_BRIGHTNESS,
-        parameter: { type: "range", min: 0, max: 100, defaultValue: 80, displayFormatter: (v) => `${Math.round(v)}%` },
+        parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80, displayFormatter: (v) => `${Math.round(v)}%` },
       },
       {
         label: "Color Temperature",
         command: COMMAND_SET_COLOR_TEMPERATURE,
         parameter: {
-          type: "range",
+          type: "range", unit: "K",
           min: 2700,
           max: 6500,
           step: 100,
@@ -1108,8 +1121,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
-      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", placeholder: "R:G:B (0-255)" } },
       { label: "Light Effect", command: "setLightEffect", supplemental: true, parameter: { type: "range", min: 0, max: 25, step: 1, defaultValue: 0, mapValue: effectId => ({ effectId }) } },
     ],
@@ -1134,7 +1147,7 @@ const definitions: DeviceDefinition[] = [
       {
         label: "Brightness",
         command: COMMAND_SET_BRIGHTNESS,
-        parameter: { type: "range", min: 1, max: 100, defaultValue: 80, displayFormatter: (v) => `${Math.round(v)}%` },
+        parameter: { type: "range", unit: "%", min: 1, max: 100, defaultValue: 80, displayFormatter: (v) => `${Math.round(v)}%` },
       },
       {
         label: "Color",
@@ -1163,7 +1176,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 1, max: 100, defaultValue: 80 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 1, max: 100, defaultValue: 80 } },
       {
         label: "Color",
         command: COMMAND_SET_COLOR,
@@ -1172,7 +1185,7 @@ const definitions: DeviceDefinition[] = [
       {
         label: "Color Temperature",
         command: COMMAND_SET_COLOR_TEMPERATURE,
-        parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 },
+        parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 },
       },
     ],
     statusFields: [
@@ -1287,7 +1300,7 @@ const definitions: DeviceDefinition[] = [
       {
         label: "Brightness",
         command: COMMAND_SET_BRIGHTNESS,
-        parameter: { type: "range", min: 0, max: 100, defaultValue: 80, displayFormatter: (v) => `${Math.round(v)}%` },
+        parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80, displayFormatter: (v) => `${Math.round(v)}%` },
       },
       {
         label: "Color",
@@ -1297,7 +1310,7 @@ const definitions: DeviceDefinition[] = [
       {
         label: "Color Temperature",
         command: COMMAND_SET_COLOR_TEMPERATURE,
-        parameter: { type: "range", min: 2700, max: 6500, defaultValue: 4000, step: 100 },
+        parameter: { type: "range", unit: "K", min: 2700, max: 6500, defaultValue: 4000, step: 100 },
       },
     ],
     statusFields: [
@@ -1378,7 +1391,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
@@ -1398,7 +1411,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
@@ -1419,8 +1432,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
-      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
@@ -1441,8 +1454,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
-      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Brightness and Temperature", command: "setBrightnessAndTemperature", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"brightness":80,"temperature":4000}' } },
       { label: "Music Color Mode", command: "setMusicColorMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"colorList":["255:255:255"]}' } },
@@ -1469,8 +1482,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
-      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
@@ -1521,7 +1534,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Toggle", command: COMMAND_TOGGLE },
-      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
     ],
     statusFields: [
       { key: "onlineStatus", label: "Online" },
@@ -1761,6 +1774,19 @@ for (const definition of definitions) {
 }
 
 export const findDeviceDefinition = (deviceType?: string) => definitionsByName.get(normalizeDeviceType(deviceType));
+
+const commandParameter = (deviceType: string | undefined, command: string) =>
+  findDeviceDefinition(deviceType)?.commands?.find(item => item.command === command)?.parameter;
+
+export const getCommandRange = (deviceType: string | undefined, command: string) => {
+  const spec = commandParameter(deviceType, command);
+  return spec?.type === "range" ? spec : undefined;
+};
+
+export const getCommandOptions = (deviceType: string | undefined, command: string) => {
+  const spec = commandParameter(deviceType, command);
+  return spec?.type === "enum" ? spec.options : [];
+};
 
 export const supportsDeviceStatus = (deviceType?: string, isInfraredRemote = false) =>
   !isInfraredRemote && findDeviceDefinition(deviceType)?.supportsStatus === true;

@@ -1,8 +1,10 @@
 import React from "react";
-import { Box, Button, Slider, Typography } from "@mui/material";
+import { Box, Button } from "@mui/material";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
-import { clamp, SectionLabel } from "./utils";
+import { getCommandRange } from "../../deviceDefinitions";
+import { CommandSlider } from "./CommandSlider";
+import { SectionLabel } from "./utils";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 
 export const VacuumControls: React.FC<DeviceControlProps> = ({
@@ -12,8 +14,9 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
   dense,
 }) => {
   const { t } = useTranslation();
+  const range = getCommandRange(device.deviceType, "PowLevel");
   const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "vacuum", {
-    vacuumPowerLevel: 1,
+    vacuumPowerLevel: range?.defaultValue ?? range?.min ?? 0,
   });
   const { vacuumPowerLevel } = draft;
 
@@ -62,30 +65,18 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
           {t("Stop")}
         </Button>
       </Box>
-      <Box sx={sliderContainerSx}>
-        <Typography variant="caption" color="text.secondary">
-          {t("Suction power (PowLevel 0-3)")}
-        </Typography>
-        <Slider
-          size="small"
-          value={vacuumPowerLevel}
-          min={0}
-          max={3}
-          step={1}
-          onChange={(_, value) =>
-            setDraft((current) => ({
-              ...current,
-              vacuumPowerLevel: value as number,
-            }))
-          }
-          onChangeCommitted={(_, value) =>
-            sendCommand("PowLevel", clamp(value as number, 0, 3))
-          }
-          valueLabelDisplay="auto"
-          aria-label={t("Vacuum suction level")}
-          disabled={controlsDisabled}
-        />
-      </Box>
+      {range && (
+        <Box sx={sliderContainerSx}>
+          <CommandSlider
+            range={range}
+            label={t("Vacuum suction level")}
+            value={vacuumPowerLevel}
+            onChange={value => setDraft(current => ({ ...current, vacuumPowerLevel: value }))}
+            onCommit={value => sendCommand("PowLevel", value)}
+            disabled={controlsDisabled}
+          />
+        </Box>
+      )}
     </>
   );
 };

@@ -1,4 +1,4 @@
-import { COMMAND_TOGGLE, COMMAND_SET_BRIGHTNESS, COMMAND_SET_COLOR, COMMAND_SET_COLOR_TEMPERATURE } from "../constants/commandConstants";
+import { COMMAND_TOGGLE, COMMAND_SET_COLOR } from "../constants/commandConstants";
 import { AnyDevice } from "../../../api/types";
 import { findDeviceDefinition, findRemoteDefinition } from "../deviceDefinitions";
 
@@ -20,8 +20,6 @@ export const useDeviceType = (device: AnyDevice) => {
   const isVacuum = controlFamily === "vacuumBasic";
   const supports = (name: string) => !!definition?.commands?.some(item => item.command === name);
   const supportsLightToggle = isLight && supports(COMMAND_TOGGLE);
-  const supportsLightBrightness = isLight && supports(COMMAND_SET_BRIGHTNESS);
-  const supportsLightColorTemperature = isLight && supports(COMMAND_SET_COLOR_TEMPERATURE);
   const supportsLightColor = isLight && supports(COMMAND_SET_COLOR);
   const supportsLockDeadbolt = isLock && supports("deadbolt");
 
@@ -45,8 +43,6 @@ export const useDeviceType = (device: AnyDevice) => {
     isFan,
     isVacuum,
     supportsLightToggle,
-    supportsLightBrightness,
-    supportsLightColorTemperature,
     supportsLightColor,
     supportsLockDeadbolt,
     remoteTypeLabel,
