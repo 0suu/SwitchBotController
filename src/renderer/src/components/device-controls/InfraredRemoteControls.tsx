@@ -16,12 +16,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
   const { t } = useTranslation();
   const {
     remoteTypeLabel,
-    remoteSupportsDefaultCommands,
-    isRemoteAC,
-    isRemoteTV,
-    isRemoteSpeaker,
-    isRemoteFan,
-    isRemoteLight,
+    remote,
   } = useDeviceType(device);
 
   const [draft, setDraft] = usePersistedDeviceControlState(
@@ -59,7 +54,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
         dense={dense}
       />
 
-      {remoteSupportsDefaultCommands && (
+      {remote?.power !== false && (
         <Box sx={buttonGridSx}>
           <Button
             size="small"
@@ -83,7 +78,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
         </Box>
       )}
 
-      {isRemoteAC && (
+      {remote?.extra === "ac" && (
         <>
           <Box sx={sliderContainerSx}>
             <Typography variant="caption" color="text.secondary">
@@ -170,238 +165,41 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
         </>
       )}
 
-      {isRemoteTV && (
-        <>
-          <Box sx={buttonGridSx}>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => sendCommand("volumeAdd")}
-              disabled={controlsDisabled}
-              fullWidth
-            >
-              Volume +
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => sendCommand("volumeSub")}
-              disabled={controlsDisabled}
-              fullWidth
-            >
-              Volume -
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => sendCommand("channelAdd")}
-              disabled={controlsDisabled}
-              fullWidth
-            >
-              Channel +
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => sendCommand("channelSub")}
-              disabled={controlsDisabled}
-              fullWidth
-            >
-              Channel -
-            </Button>
-          </Box>
-          <Stack
-            spacing={0.5}
-            sx={{ width: "100%", maxWidth: maxControlWidth }}
-          >
-            <TextField
-              label="Channel number"
-              size="small"
-              value={tvChannel}
-              onChange={(e) =>
-                setDraft((current) => ({ ...current, tvChannel: e.target.value }))
-              }
-              placeholder="e.g. 15"
-            />
-            <Button
-              size="small"
-              variant="outlined"
-              disabled={controlsDisabled || !tvChannel}
-              onClick={() => sendCommand("SetChannel", tvChannel)}
-              sx={{ alignSelf: "flex-start" }}
-            >
-              Set channel
-            </Button>
-          </Stack>
-        </>
-      )}
-
-      {isRemoteSpeaker && (
+      {remote?.buttons && (
         <Box sx={buttonGridSx}>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("setMute")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Mute
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("Play")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Play
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("Pause")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Pause
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("Stop")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Stop
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("Next")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Next
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("Previous")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Previous
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("FastForward")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Fast Forward
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("Rewind")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Rewind
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("volumeAdd")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Volume +
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("volumeSub")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Volume -
-          </Button>
+          {remote.buttons.map(button => (
+            <Button key={button.command} size="small" variant="outlined" fullWidth
+              disabled={controlsDisabled} onClick={() => sendCommand(button.command)}>
+              {t(button.label)}
+            </Button>
+          ))}
         </Box>
       )}
 
-      {isRemoteFan && (
-        <Box sx={buttonGridSx}>
+      {remote?.extra === "channel" && (
+        <Stack
+          spacing={0.5}
+          sx={{ width: "100%", maxWidth: maxControlWidth }}
+        >
+          <TextField
+            label="Channel number"
+            size="small"
+            value={tvChannel}
+            onChange={(e) =>
+              setDraft((current) => ({ ...current, tvChannel: e.target.value }))
+            }
+            placeholder="e.g. 15"
+          />
           <Button
             size="small"
             variant="outlined"
-            onClick={() => sendCommand("swing")}
-            disabled={controlsDisabled}
-            fullWidth
+            disabled={controlsDisabled || !tvChannel.trim()}
+            onClick={() => sendCommand("SetChannel", tvChannel.trim())}
+            sx={{ alignSelf: "flex-start" }}
           >
-            Swing
+            Set channel
           </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("timer")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Timer
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("lowSpeed")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Low
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("middleSpeed")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Medium
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("highSpeed")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            High
-          </Button>
-        </Box>
-      )}
-
-      {isRemoteLight && (
-        <Box sx={buttonGridSx}>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("brightnessUp")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Brightness +
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("brightnessDown")}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            Brightness -
-          </Button>
-        </Box>
+        </Stack>
       )}
 
       {showCustomCommands && <CustomCommandControls {...props} />}

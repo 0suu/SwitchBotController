@@ -33,6 +33,7 @@ export type ParameterSpec =
   | {
       type: "text";
       defaultValue?: string;
+      required?: boolean;
       placeholder?: string;
       helperText?: string;
       parseAsJson?: boolean;
@@ -40,10 +41,20 @@ export type ParameterSpec =
     };
 
 export interface DeviceCommandDefinition {
+  /** Unique identity for controls that share an API command name. */
+  id?: string;
   label: string;
   command: string;
   description?: string;
   commandType?: CommandType;
+  /** API parameter that is fixed by this control and should not be editable. */
+  fixedParameter?: any;
+  /** Requires an explicit confirmation before a potentially destructive command. */
+  requiresConfirmation?: boolean;
+  /** Contains user credentials or sensitive user-entered values. */
+  sensitive?: boolean;
+  /** Render this command alongside a dedicated panel. */
+  supplemental?: boolean;
   parameter?: ParameterSpec;
 }
 
@@ -56,13 +67,96 @@ export interface DeviceStatusField {
 
 export interface DeviceDefinition {
   key: string;
-  matchers: string[];
+  /** Exact SwitchBot API deviceType names and documented legacy aliases. */
+  matchers: readonly string[];
+  supportsStatus?: boolean;
+  supportsEnvironmentStatus?: boolean;
+  requiresOnOffConfirmation?: boolean;
+  controlFamily?: "bot" | "plug" | "curtain" | "lock" | "ceilingLight" | "lighting" | "humidifier" | "evaporativeHumidifier" | "fan" | "vacuumBasic";
+  icon?: "sensors" | "hub" | "light" | "plug" | "climate";
   commands?: DeviceCommandDefinition[];
   statusFields?: DeviceStatusField[];
   hide?: boolean;
 }
 
-export const normalizeDeviceType = (deviceType?: string) => (deviceType || "").trim().toLowerCase();
+export const normalizeDeviceType = (deviceType?: string) => typeof deviceType === "string" ? deviceType.trim().toLowerCase() : "";
+
+/** Exact API deviceType values documented by SwitchBot API v1.1. */
+export const officialDeviceTypes = {
+  bot: ["Bot"],
+  curtain: ["Curtain", "Curtain3", "Curtain4"],
+  blindTilt: ["Blind Tilt"],
+  rollerShade: ["Roller Shade"],
+  lock: ["Smart Lock", "Smart Lock Pro"],
+  lockMatter: ["Smart Lock Pro Wifi"],
+  lockUltra: ["Smart Lock Ultra"],
+  lockUltraMax: ["Smart Lock Ultra Max"],
+  lockLite: ["Lock Lite"],
+  plug: ["Plug"],
+  outdoorPlug: ["Outdoor Plug (EU)"],
+  plugMiniEu: ["Plug Mini (EU)"],
+  plugMiniIt: ["Plug Mini (IT)"],
+  plugMiniJp: ["Plug Mini (JP)"],
+  plugMiniUs: ["Plug Mini (US)"],
+  plugMini: ["Plug Mini (EU)", "Plug Mini (IT)", "Plug Mini (JP)", "Plug Mini (US)"],
+  relaySwitchSingle: ["Relay Switch 1"],
+  relaySwitchSinglePm: ["Relay Switch 1PM"],
+  relaySwitchDual: ["Relay Switch 2PM"],
+  garageDoor: ["Garage Door Opener"],
+  humidifier: ["Humidifier"],
+  evaporativeHumidifier: ["Humidifier2"],
+  airPurifier: ["Air Purifier PM2.5", "Air Purifier Table PM2.5", "Air Purifier Table VOC", "Air Purifier VOC"],
+  smartRadiator: ["Smart Radiator Thermostat"],
+  fan: ["Battery Circulator Fan", "Circulator Fan", "Standing Fan"],
+  fan2Pro: ["Battery Circulator Fan 2 Pro"],
+  vacuumBasic: ["Robot Vacuum Cleaner S1", "Robot Vacuum Cleaner S1 Plus", "K10+", "K10+ Pro"],
+  vacuumAdvancedK20: ["Robot Vacuum Cleaner K20 Plus Pro", "K20+ Pro"],
+  vacuumAdvancedK10Combo: ["Robot Vacuum Cleaner K10+ Pro Combo"],
+  vacuumS10S20: ["Robot Vacuum Cleaner S10", "Robot Vacuum Cleaner S20"],
+  vacuumS30: ["Robot Vacuum Cleaner S30"],
+  vacuumK11: ["Robot Vacuum Cleaner K11+", "Robot Vacuum Cleaner K11 Plus Pro"],
+  ceilingLight: ["Ceiling Light", "Ceiling Light Pro"],
+  floorLamp: ["Floor Lamp"],
+  rgbicwwFloorLamp: ["RGBICWW Floor Lamp"],
+  stripLight: ["Strip Light"],
+  rgbicwwStripLight: ["RGBICWW Strip Light"],
+  stripLight3: ["Strip Light 3"],
+  colorBulb: ["Color Bulb"],
+  waterLeak: ["Water Detector"],
+  meter: ["Meter", "MeterPlus", "MeterPro", "WoIOSensor"],
+  meterCo2: ["MeterPro(CO2)"],
+  hub2: ["Hub 2"],
+  hub3: ["Hub 3"],
+  hub4: ["Hub 4"],
+  videoDoorbell: ["Video Doorbell"],
+  visionDoorbell: ["Vision Doorbell"],
+  keypad: ["Keypad", "Keypad Touch", "Keypad Vision", "Keypad Vision Pro"],
+  lockVision: ["Lock Vision", "Lock Vision Pro"],
+  motionSensor: ["Motion Sensor"],
+  contactSensor: ["Contact Sensor"],
+  presenceSensor: ["Presence Sensor"],
+  remoteButton: ["Remote"],
+  universalRemote: ["remote with screen"],
+  camera: ["Pan/Tilt Cam Plus 3K"],
+  outdoorCamera3K: ["Outdoor PTC 3K", "Outdoor Pan/Tilt Cam 3K"],
+  solarCamera2K: ["Solar Pan/Tilt Cam 2K"],
+  cameraNoStatus: ["Indoor Cam", "Pan/Tilt Cam", "Pan/Tilt Cam 2K", "Pan/Tilt Cam Plus 2K"],
+  weatherStation: ["WeatherStation", "Weather Station"],
+  homeClimatePanel: ["Home Climate Panel"],
+  candleWarmer: ["Candle Warmer Lamp"],
+  rgbNeonRope: ["RGBIC Neon Rope Light", "RGBIC Neon Wire Rope Light"],
+  rgbicwwLightBars: ["RGBICWW Light Bars"],
+  permanentOutdoorLights: ["Permanent Outdoor Lights"],
+  rgbicwwCeilingLight: ["RGBICWW Ceiling Light"],
+  videoDoorbellAddonMonitor: ["Video Doorbell Add-on Monitor"],
+  aiHub: ["AI Hub"],
+  legacyHub: ["Hub", "Hub Plus", "Hub Mini"],
+  aiArtFrame: ["AI Art Frame"],
+  aiArtFrame2: ["AI Art Frame 2"],
+  kataFriends: ["Kata Friends"],
+  aiMindClip: ["AI MindClip"],
+  walletFinder: ["Wallet Finder Card"],
+} as const;
 
 const tempHumidityFields: DeviceStatusField[] = [
   {
@@ -79,10 +173,44 @@ const tempHumidityFields: DeviceStatusField[] = [
   },
 ];
 
+const keyManagementCommands: DeviceCommandDefinition[] = [
+  {
+    label: "Create Key",
+    command: "createKey",
+    requiresConfirmation: true,
+    sensitive: true,
+    parameter: {
+      type: "text",
+      defaultValue: "",
+      required: true,
+      parseAsJson: true,
+      placeholder: '{"name":"...","type":"permanent","password":"..."}',
+      helperText: "Use a 6-12 digit password. Include startTime and endTime for timeLimit/disposable keys.",
+      multiline: true,
+    },
+  },
+  {
+    label: "Delete Key",
+    command: "deleteKey",
+    requiresConfirmation: true,
+    sensitive: true,
+    parameter: {
+      type: "text",
+      defaultValue: "",
+      required: true,
+      parseAsJson: true,
+      placeholder: '{"id":"..."}',
+    },
+  },
+];
+
 const definitions: DeviceDefinition[] = [
   {
     key: "bot",
-    matchers: ["bot"],
+    matchers: officialDeviceTypes.bot,
+    supportsStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "bot",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -91,7 +219,9 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "curtain",
-    matchers: ["curtain 3", "curtain"],
+    matchers: officialDeviceTypes.curtain,
+    supportsStatus: true,
+    controlFamily: "curtain",
     commands: [
       { label: "Open", command: COMMAND_TURN_ON },
       { label: "Pause", command: "pause" },
@@ -118,7 +248,8 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "blindTilt",
-    matchers: ["blind tilt"],
+    matchers: officialDeviceTypes.blindTilt,
+    supportsStatus: true,
     commands: [
       {
         label: "Set Position",
@@ -138,12 +269,12 @@ const definitions: DeviceDefinition[] = [
       { key: "slidePosition", label: "Pos", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "direction", label: "Dir" },
       { key: "moving", label: "Moving" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
     ],
   },
   {
     key: "rollerShade",
-    matchers: ["roller shade"],
+    matchers: officialDeviceTypes.rollerShade,
+    supportsStatus: true,
     commands: [
       {
         label: "Set Position",
@@ -159,7 +290,9 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lock",
-    matchers: ["lock ultra", "lock pro", "lock"],
+    matchers: officialDeviceTypes.lock,
+    supportsStatus: true,
+    controlFamily: "lock",
     commands: [
       { label: "Lock", command: "lock" },
       { label: "Unlock", command: "unlock" },
@@ -169,52 +302,220 @@ const definitions: DeviceDefinition[] = [
       { key: "lockState", label: "Lock" },
       { key: "doorState", label: "Door" },
       { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "calibrate", label: "Calibrated" },
+    ],
+  },
+  {
+    key: "lockMatter",
+    matchers: officialDeviceTypes.lockMatter,
+    supportsStatus: true,
+    controlFamily: "lock",
+    commands: [
+      { label: "Lock", command: "lock" },
+      { label: "Unlock", command: "unlock" },
+      { label: "Night Latch Unlock", command: "nightLatchUnlock", supplemental: true, requiresConfirmation: true },
+      { label: "Deadbolt", command: "deadbolt" },
+    ],
+    statusFields: [
+      { key: "lockState", label: "Lock" },
+      { key: "doorState", label: "Door" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "onlineStatus", label: "Online" },
+      { key: "calibrate", label: "Calibrated" },
+    ],
+  },
+  {
+    key: "lockUltra",
+    matchers: officialDeviceTypes.lockUltra,
+    supportsStatus: true,
+    controlFamily: "lock",
+    commands: [
+      { label: "Lock", command: "lock" },
+      { label: "Unlock", command: "unlock" },
+      { label: "Deadbolt", command: "deadbolt" },
+    ],
+    statusFields: [
+      { key: "lockState", label: "Lock" },
+      { key: "doorState", label: "Door" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "onlineStatus", label: "Online" },
+      { key: "calibrate", label: "Calibrated" },
+    ],
+  },
+  {
+    key: "lockUltraMax",
+    matchers: officialDeviceTypes.lockUltraMax,
+    supportsStatus: true,
+    controlFamily: "lock",
+    commands: [
+      { label: "Lock", command: "lock" },
+      { label: "Unlock", command: "unlock" },
+      { label: "Deadbolt", command: "deadbolt" },
+    ],
+    statusFields: [
+      { key: "lockState", label: "Lock" },
+      { key: "doorState", label: "Door" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "calibrate", label: "Calibrated" },
     ],
   },
   {
     key: "lockLite",
-    matchers: ["lock lite"],
+    matchers: officialDeviceTypes.lockLite,
+    supportsStatus: true,
+    controlFamily: "lock",
     commands: [
       { label: "Lock", command: "lock" },
       { label: "Unlock", command: "unlock" },
+      { label: "Deadbolt", command: "deadbolt" },
+    ],
+    statusFields: [
+      { key: "lockState", label: "Lock" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "calibrate", label: "Calibrated" },
+    ],
+  },
+  {
+    key: "lockVision",
+    matchers: officialDeviceTypes.lockVision,
+    supportsStatus: true,
+    controlFamily: "lock",
+    commands: [
+      { label: "Lock", command: "lock" },
+      { label: "Unlock", command: "unlock" },
+      ...keyManagementCommands.map(command => ({ ...command, supplemental: true })),
+    ],
+    statusFields: [
+      { key: "lockState", label: "Lock" },
+      { key: "doorState", label: "Door" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "onlineStatus", label: "Online" },
+      { key: "calibrate", label: "Calibrated" },
     ],
   },
   {
     key: "plug",
-    matchers: ["plug mini (us)", "plug mini (jp)", "plug mini (eu)", "plug mini", "plug"],
+    icon: "plug",
+    matchers: officialDeviceTypes.plug,
+    supportsStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
     ],
+    statusFields: [{ key: "power", label: "Power" }],
+  },
+  {
+    key: "outdoorPlug",
+    icon: "plug",
+    matchers: officialDeviceTypes.outdoorPlug,
+    supportsStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+    ],
     statusFields: [
-      {
-        key: "power",
-        label: "Power",
-        formatter: (value, fullStatus) => {
-          const numericPower = typeof value === "number" ? value : Number(value);
-          if (!Number.isNaN(numericPower)) {
-            return `${numericPower.toFixed(1)} W`;
-          }
-          const voltage = typeof fullStatus?.voltage === "number" ? fullStatus?.voltage : Number(fullStatus?.voltage);
-          const currentMilliAmp =
-            typeof fullStatus?.electricCurrent === "number"
-              ? fullStatus?.electricCurrent
-              : Number(fullStatus?.electricCurrent);
-          if (!Number.isNaN(voltage) && !Number.isNaN(currentMilliAmp)) {
-            const watts = (voltage * currentMilliAmp) / 1000;
-            if (!Number.isNaN(watts)) {
-              return `${watts.toFixed(1)} W`;
-            }
-          }
-          if (typeof value === "string") return value;
-          return undefined;
-        },
-      },
+      { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "power", label: "Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+      { key: "usedElectricity", label: "Used Electricity" },
+      { key: "onlineStatus", label: "Online" },
+    ],
+  },
+  {
+    key: "plugMiniEu",
+    icon: "plug",
+    matchers: officialDeviceTypes.plugMiniEu,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+    ],
+    statusFields: [
+      { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "power", label: "Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+      { key: "usedElectricity", label: "Used Electricity" },
+    ],
+  },
+  {
+    key: "plugMiniIt",
+    icon: "plug",
+    matchers: officialDeviceTypes.plugMiniIt,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+    ],
+    statusFields: [
+      { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "power", label: "Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+      { key: "usedElectricity", label: "Used Electricity" },
+      { key: "onlineStatus", label: "Online" },
+    ],
+  },
+  {
+    key: "plugMiniJp",
+    icon: "plug",
+    matchers: officialDeviceTypes.plugMiniJp,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "weight", label: "Daily Power" },
+      { key: "electricityOfDay", label: "Minutes Used Today", formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+    ],
+  },
+  {
+    key: "plugMiniUs",
+    icon: "plug",
+    matchers: officialDeviceTypes.plugMiniUs,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+    ],
+    statusFields: [
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "weight", label: "Daily Power" },
+      { key: "electricityOfDay", label: "Minutes Used Today", formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
     ],
   },
   {
     key: "relaySwitchSingle",
-    matchers: ["relay switch 1pm", "relay switch 1"],
+    icon: "plug",
+    matchers: officialDeviceTypes.relaySwitchSingle,
+    supportsStatus: true,
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -234,18 +535,54 @@ const definitions: DeviceDefinition[] = [
         },
       },
     ],
-    statusFields: [{ key: "power", label: "Power" }, { key: "mode", label: "Mode" }],
+    statusFields: [
+      { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+    ],
+  },
+  {
+    key: "relaySwitchSinglePm",
+    icon: "plug",
+    matchers: officialDeviceTypes.relaySwitchSinglePm,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      {
+        label: "Set Mode",
+        command: COMMAND_SET_MODE,
+        parameter: {
+          type: "enum",
+          options: [
+            { label: "Toggle", value: 0 },
+            { label: "Edge", value: 1 },
+            { label: "Detached", value: 2 },
+            { label: "Momentary", value: 3 },
+          ],
+          defaultValue: 0,
+        },
+      },
+    ],
+    statusFields: [
+      { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "power", label: "Current power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "usedElectricity", label: "Used Electricity" },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+    ],
   },
   {
     key: "relaySwitchDual",
-    matchers: ["relay switch 2pm"],
+    icon: "plug",
+    matchers: officialDeviceTypes.relaySwitchDual,
+    supportsStatus: true,
     commands: [
-      { label: "Turn On (ch1)", command: COMMAND_TURN_ON, parameter: { type: "text", defaultValue: "1" } },
-      { label: "Turn On (ch2)", command: COMMAND_TURN_ON, parameter: { type: "text", defaultValue: "2" } },
-      { label: "Turn Off (ch1)", command: COMMAND_TURN_OFF, parameter: { type: "text", defaultValue: "1" } },
-      { label: "Turn Off (ch2)", command: COMMAND_TURN_OFF, parameter: { type: "text", defaultValue: "2" } },
-      { label: "Toggle (ch1)", command: COMMAND_TOGGLE, parameter: { type: "text", defaultValue: "1" } },
-      { label: "Toggle (ch2)", command: COMMAND_TOGGLE, parameter: { type: "text", defaultValue: "2" } },
+      { id: "turnOn:1", label: "Turn On (ch1)", command: COMMAND_TURN_ON, fixedParameter: "1" },
+      { id: "turnOn:2", label: "Turn On (ch2)", command: COMMAND_TURN_ON, fixedParameter: "2" },
+      { id: "turnOff:1", label: "Turn Off (ch1)", command: COMMAND_TURN_OFF, fixedParameter: "1" },
+      { id: "turnOff:2", label: "Turn Off (ch2)", command: COMMAND_TURN_OFF, fixedParameter: "2" },
+      { id: "toggle:1", label: "Toggle (ch1)", command: COMMAND_TOGGLE, fixedParameter: "1" },
+      { id: "toggle:2", label: "Toggle (ch2)", command: COMMAND_TOGGLE, fixedParameter: "2" },
       {
         label: "Set Mode",
         command: COMMAND_SET_MODE,
@@ -262,11 +599,27 @@ const definitions: DeviceDefinition[] = [
         parameter: { type: "range", min: 0, max: 100, defaultValue: 0, displayFormatter: (v) => `${Math.round(v)}%` },
       },
     ],
-    statusFields: [{ key: "power", label: "Power" }],
+    statusFields: [
+      { key: "switch1Status", label: "Channel 1", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switch2Status", label: "Channel 2", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switch1Voltage", label: "Channel 1 Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "switch2Voltage", label: "Channel 2 Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "switch1Power", label: "Channel 1 Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "switch2Power", label: "Channel 2 Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "switch1UsedElectricity", label: "Channel 1 Used Electricity" },
+      { key: "switch2UsedElectricity", label: "Channel 2 Used Electricity" },
+      { key: "switch1ElectricCurrent", label: "Channel 1 Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+      { key: "switch2ElectricCurrent", label: "Channel 2 Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+      { key: "online", label: "Online" },
+      { key: "calibrate", label: "Calibrated" },
+      { key: "position", label: "Position", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "isStuck", label: "Stuck" },
+    ],
   },
   {
     key: "garageDoor",
-    matchers: ["garage door opener"],
+    matchers: officialDeviceTypes.garageDoor,
+    supportsStatus: true,
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -274,7 +627,10 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "humidifier",
-    matchers: ["humidifier"],
+    icon: "climate",
+    matchers: officialDeviceTypes.humidifier,
+    supportsStatus: true,
+    controlFamily: "humidifier",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -294,12 +650,15 @@ const definitions: DeviceDefinition[] = [
       { key: "humidity", label: "Humidity", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "temperature", label: "Temp", formatter: (v) => (v === undefined ? "—" : `${Number(v).toFixed(1)}°C`) },
       { key: "nebulizationEfficiency", label: "Output", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
-      { key: "lackWater", label: "Water", formatter: (v) => (v ? "Empty" : "OK") },
+      { key: "lackWater", label: "Water", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Empty" : "OK") },
     ],
   },
   {
     key: "evaporativeHumidifier",
-    matchers: ["humidifier2", "evaporative humidifier"],
+    icon: "climate",
+    matchers: officialDeviceTypes.evaporativeHumidifier,
+    supportsStatus: true,
+    controlFamily: "evaporativeHumidifier",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -337,7 +696,9 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "airPurifier",
-    matchers: ["air purifier voc", "air purifier table voc", "air purifier pm2.5", "air purifier table pm2.5"],
+    icon: "climate",
+    matchers: officialDeviceTypes.airPurifier,
+    supportsStatus: true,
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -372,7 +733,9 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "smartRadiator",
-    matchers: ["smart radiato thermostat", "smart radiator thermostat"],
+    icon: "climate",
+    matchers: officialDeviceTypes.smartRadiator,
+    supportsStatus: true,
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -393,11 +756,25 @@ const definitions: DeviceDefinition[] = [
         parameter: { type: "range", min: 4, max: 35, defaultValue: 21, displayFormatter: (v) => `${v}°C` },
       },
     ],
+    statusFields: [
+      { key: "temperature", label: "Temp", formatter: (v) => (v === undefined || v === null ? undefined : `${v}°C`) },
+      { key: "mode", label: "Mode", formatter: (v) => (v === undefined || v === null ? undefined : String(v)) },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+    ],
   },
   {
     key: "fan",
-    matchers: ["battery circulator fan", "circulator fan", "smart fan", "fan"],
+    icon: "climate",
+    matchers: officialDeviceTypes.fan,
+    supportsStatus: true,
+    controlFamily: "fan",
     commands: [
+      { label: "Horizontal Oscillation On", command: "setOscillation", id: "oscillation:on", fixedParameter: "on", supplemental: true },
+      { label: "Horizontal Oscillation Off", command: "setOscillation", id: "oscillation:off", fixedParameter: "off", supplemental: true },
+      { label: "Vertical Oscillation On", command: "setVerticalOscillation", id: "vertical:on", fixedParameter: "on", supplemental: true },
+      { label: "Vertical Oscillation Off", command: "setVerticalOscillation", id: "vertical:off", fixedParameter: "off", supplemental: true },
+      { label: "Off timer", command: "closeDelay", supplemental: true,
+        parameter: { type: "range", min: 1, max: 36000, step: 1, defaultValue: 3600 } },
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       {
@@ -443,7 +820,9 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumBasic",
-    matchers: ["robot vacuum cleaner s1", "robot vacuum cleaner s1 plus", "k10+", "k10+ pro"],
+    matchers: officialDeviceTypes.vacuumBasic,
+    supportsStatus: true,
+    controlFamily: "vacuumBasic",
     commands: [
       { label: "Start", command: "start" },
       { label: "Stop", command: "stop" },
@@ -462,7 +841,8 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumAdvancedK20",
-    matchers: ["k20+ pro", "multitasking household robot"],
+    matchers: officialDeviceTypes.vacuumAdvancedK20,
+    supportsStatus: true,
     commands: [
       {
         label: "Start Clean",
@@ -497,7 +877,8 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumAdvancedK10Combo",
-    matchers: ["k10+ pro combo", "robot vacuum cleaner k10+ pro combo"],
+    matchers: officialDeviceTypes.vacuumAdvancedK10Combo,
+    supportsStatus: true,
     commands: [
       {
         label: "Start Clean",
@@ -532,7 +913,8 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumS10S20",
-    matchers: ["floor cleaning robot s10", "floor cleaning robot s20", "s20"],
+    matchers: officialDeviceTypes.vacuumS10S20,
+    supportsStatus: true,
     commands: [
       {
         label: "Start Clean",
@@ -580,7 +962,8 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumK11",
-    matchers: ["k11+"],
+    matchers: officialDeviceTypes.vacuumK11,
+    supportsStatus: true,
     commands: [
       {
         label: "Start Clean",
@@ -615,7 +998,10 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "ceilingLight",
-    matchers: ["ceiling light pro", "ceiling light", "woceilingpro", "woceiling"],
+    icon: "light",
+    matchers: officialDeviceTypes.ceilingLight,
+    supportsStatus: true,
+    controlFamily: "ceilingLight",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -635,16 +1021,11 @@ const definitions: DeviceDefinition[] = [
     ],
   },
   {
-    key: "rgbLights",
-    matchers: [
-      "rgbicww strip light",
-      "rgbicww floor lamp",
-      "rgbic neon wire rope light",
-      "floor lamp",
-      "rgbicww floor light",
-      "rgbicww strip",
-      "rgbic rope",
-    ],
+    key: "floorLamp",
+    icon: "light",
+    matchers: officialDeviceTypes.floorLamp,
+    supportsStatus: true,
+    controlFamily: "lighting",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -677,14 +1058,42 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "online", label: "Online" },
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "color", label: "Color" },
       { key: "colorTemperature", label: "ColorTemp", formatter: (v) => (v === undefined ? "—" : `${v}K`) },
     ],
   },
   {
+    key: "rgbicwwFloorLamp",
+    icon: "light",
+    matchers: officialDeviceTypes.rgbicwwFloorLamp,
+    supportsStatus: true,
+    controlFamily: "lighting",
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", placeholder: "R:G:B (0-255)" } },
+      { label: "Light Effect", command: "setLightEffect", supplemental: true, parameter: { type: "range", min: 0, max: 25, step: 1, defaultValue: 0, mapValue: effectId => ({ effectId }) } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "color", label: "Color" },
+      { key: "colorTemperature", label: "ColorTemp", formatter: (v) => (v === undefined ? "—" : `${v}K`) },
+      { key: "onlineStatus", label: "Online" },
+    ],
+  },
+  {
     key: "stripLight",
-    matchers: ["strip light"],
+    icon: "light",
+    matchers: officialDeviceTypes.stripLight,
+    supportsStatus: true,
+    controlFamily: "lighting",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -707,11 +1116,16 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "color", label: "Color" },
+      { key: "onlineStatus", label: "Online" },
     ],
   },
   {
     key: "colorBulb",
-    matchers: ["color bulb"],
+    icon: "light",
+    matchers: officialDeviceTypes.colorBulb,
+    supportsStatus: true,
+    controlFamily: "lighting",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -731,12 +1145,15 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "color", label: "Color" },
       { key: "colorTemperature", label: "ColorTemp", formatter: (v) => (v === undefined ? "—" : `${v}K`) },
     ],
   },
   {
     key: "waterLeak",
-    matchers: ["water leak detector", "water detector"],
+    icon: "sensors",
+    matchers: officialDeviceTypes.waterLeak,
+    supportsStatus: true,
     statusFields: [
       {
         key: "status",
@@ -751,19 +1168,33 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "meter",
-    matchers: ["meter plus", "meter pro co2", "meter pro", "outdoor meter", "meter", "woiosensor"],
+    icon: "sensors",
+    matchers: officialDeviceTypes.meter,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
     statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       ...tempHumidityFields,
-      {
-        key: "CO2",
-        label: "CO2",
-        formatter: (value) => (value === undefined || value === null ? undefined : `${value} ppm`),
-      },
+    ],
+  },
+  {
+    key: "meterCo2",
+    icon: "sensors",
+    matchers: officialDeviceTypes.meterCo2,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      ...tempHumidityFields,
+      { key: "CO2", label: "CO2", formatter: (value) => (value === undefined || value === null ? undefined : `${value} ppm`) },
     ],
   },
   {
     key: "hub2",
-    matchers: ["hub 2"],
+    icon: "hub",
+    matchers: officialDeviceTypes.hub2,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
     statusFields: [
       ...tempHumidityFields,
       { key: "lightLevel", label: "Light", formatter: (value) => (value === undefined ? "—" : `${value}`) },
@@ -771,66 +1202,42 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "hub3",
-    matchers: ["hub 3"],
+    icon: "hub",
+    matchers: officialDeviceTypes.hub3,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
     statusFields: [
       ...tempHumidityFields,
-      { key: "lightLevel", label: "Light", formatter: (value) => (value === undefined ? "—" : `${value}`) },
-      { key: "moveDetected", label: "Motion", formatter: (value) => (value ? "Detected" : "Idle") },
+      { key: "lightLevel", label: "Light", formatter: (value) => (value === undefined || value === null ? undefined : `${value}`) },
+      { key: "moveDetected", label: "Motion", formatter: (value) => (value === undefined || value === null ? undefined : value ? "Detected" : "Idle") },
+      { key: "onlineStatus", label: "Online" },
     ],
-  },
-  {
-    key: "smartRadiatorStatus",
-    matchers: ["smart radiato thermostat", "smart radiator thermostat"],
-    statusFields: [
-      { key: "temperature", label: "Temp", formatter: (v) => (v === undefined ? "—" : `${v}°C`) },
-      { key: "targetTemperature", label: "Target", formatter: (v) => (v === undefined ? "—" : `${v}°C`) },
-      { key: "mode", label: "Mode" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
-    ],
-  },
-  {
-    key: "smartPlugStatus",
-    matchers: ["plug mini", "plug"],
-    statusFields: [{ key: "power", label: "Power" }],
   },
   {
     key: "videoDoorbell",
-    matchers: ["video doorbell"],
+    matchers: officialDeviceTypes.videoDoorbell,
+    supportsStatus: true,
     commands: [
       { label: "Enable Motion Detection", command: "enableMotionDetection" },
       { label: "Disable Motion Detection", command: "disableMotionDetection" },
     ],
-    statusFields: [{ key: "onlineStatus", label: "Online" }],
-  },
-  {
-    key: "keypad",
-    matchers: ["keypad touch", "keypad vision", "keypad"],
-    commands: [
-      {
-        label: "Create Key",
-        command: "createKey",
-        parameter: {
-          type: "text",
-          defaultValue: '{"name":"Guest","type":"permanent","password":"123456","startTime":1700000000,"endTime":1700003600}',
-          parseAsJson: true,
-          helperText: "type permanent/timeLimit/disposable/urgent; timestamps in seconds",
-          multiline: true,
-        },
-      },
-      {
-        label: "Delete Key",
-        command: "deleteKey",
-        parameter: {
-          type: "text",
-          defaultValue: '{"id":1}',
-          parseAsJson: true,
-        },
-      },
+    statusFields: [
+      { key: "online", label: "Online", formatter: (v) => (v === undefined || v === null ? undefined : String(v)) },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
     ],
   },
   {
+    key: "keypad",
+    matchers: officialDeviceTypes.keypad,
+    supportsStatus: true,
+    commands: keyManagementCommands,
+  },
+  {
     key: "stripLight3",
-    matchers: ["strip light 3", "led strip light 3"],
+    icon: "light",
+    matchers: officialDeviceTypes.stripLight3,
+    supportsStatus: true,
+    controlFamily: "lighting",
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -858,44 +1265,467 @@ const definitions: DeviceDefinition[] = [
     ],
   },
   {
+    key: "vacuumS30",
+    matchers: officialDeviceTypes.vacuumS30,
+    supportsStatus: true,
+    commands: [
+      {
+        label: "Start Clean",
+        command: "startClean",
+        parameter: {
+          type: "text",
+          defaultValue: '{"action":"sweep","param":{"fanLevel":1,"waterLevel":1,"times":1}}',
+          parseAsJson: true,
+          required: true,
+          helperText: "action sweep/sweep_mop, fanLevel 1-4, waterLevel 1-2, times 1+",
+        },
+      },
+      { label: "Pause", command: "pause" },
+      { label: "Dock", command: "dock" },
+      { label: "Set Volume", command: "setVolume", parameter: { type: "range", min: 0, max: 100, defaultValue: 50 } },
+      { label: "Self Clean", command: "selfClean", parameter: { type: "enum", options: [{ label: "Wash Mop", value: 1 }, { label: "Dry", value: 2 }, { label: "Terminate", value: 3 }], defaultValue: 1 } },
+      {
+        label: "Change Params",
+        command: "changeParam",
+        parameter: { type: "text", defaultValue: '{"fanLevel":1,"waterLevel":1,"times":1}', parseAsJson: true, required: true },
+      },
+    ],
+    statusFields: [
+      { key: "workingStatus", label: "Status" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "waterBaseBattery", label: "Water Base Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "taskType", label: "Task" },
+    ],
+  },
+  {
+    key: "fan2Pro",
+    icon: "climate",
+    matchers: officialDeviceTypes.fan2Pro,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Nightlight", command: "setNightLightMode", parameter: { type: "enum", options: [{ label: "Off", value: "off" }, { label: "Bright", value: "0" }, { label: "Soft", value: "1" }], defaultValue: "off" } },
+      { label: "Wind Mode", command: "setWindMode", parameter: { type: "enum", options: [{ label: "Direct", value: "direct" }, { label: "Natural", value: "natural" }, { label: "Sleep", value: "sleep" }, { label: "Hurricane", value: "hurricane" }], defaultValue: "direct" } },
+      { label: "Wind Speed", command: "setWindSpeed", parameter: { type: "range", min: 1, max: 100, defaultValue: 50 } },
+      { id: "setOscillation:on", label: "Horizontal Oscillation On", command: "setOscillation", fixedParameter: "on" },
+      { id: "setOscillation:off", label: "Horizontal Oscillation Off", command: "setOscillation", fixedParameter: "off" },
+      { id: "setVerticalOscillation:on", label: "Vertical Oscillation On", command: "setVerticalOscillation", fixedParameter: "on" },
+      { id: "setVerticalOscillation:off", label: "Vertical Oscillation Off", command: "setVerticalOscillation", fixedParameter: "off" },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "mode", label: "Mode" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "nightStatus", label: "Nightlight" },
+      { key: "oscillation", label: "Oscillation" },
+      { key: "verticalOscillation", label: "Vertical Oscillation" },
+      { key: "chargingStatus", label: "Charging" },
+      { key: "fanSpeed", label: "Speed" },
+    ],
+  },
+  {
+    key: "rgbNeonRope",
+    icon: "light",
+    matchers: [officialDeviceTypes.rgbNeonRope[0]],
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "color", label: "Color" },
+    ],
+  },
+  {
+    key: "rgbNeonWireRope",
+    icon: "light",
+    matchers: [officialDeviceTypes.rgbNeonRope[1]],
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "color", label: "Color" },
+      { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
+    ],
+  },
+  {
+    key: "rgbicwwStripLight",
+    icon: "light",
+    matchers: officialDeviceTypes.rgbicwwStripLight,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "color", label: "Color" },
+      { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
+    ],
+  },
+  {
+    key: "rgbicwwLightBars",
+    icon: "light",
+    matchers: officialDeviceTypes.rgbicwwLightBars,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Brightness and Temperature", command: "setBrightnessAndTemperature", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"brightness":80,"temperature":4000}' } },
+      { label: "Music Color Mode", command: "setMusicColorMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"colorList":["255:255:255"]}' } },
+      { label: "Music Parameter Mode", command: "setMusicParamMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"musicMode":0,"musicLevel":50,"sensitivity":50,"controllerMode":0}' } },
+      { label: "Effect Color Mode", command: "setEffectColorMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"style":0,"colorList":["255:255:255"]}' } },
+      { label: "Effect Speed Mode", command: "setEffectSpeedMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"speed":100}' } },
+      { label: "Segment Color Mode", command: "setSegmentColorMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"color":"255:255:255","lightIndex":0}' } },
+      { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "color", label: "Color" },
+      { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
+    ],
+  },
+  {
+    key: "permanentOutdoorLights",
+    icon: "light",
+    matchers: officialDeviceTypes.permanentOutdoorLights,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+      { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "color", label: "Color" },
+      { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
+    ],
+  },
+  {
+    key: "rgbicwwCeilingLight",
+    icon: "light",
+    matchers: officialDeviceTypes.rgbicwwCeilingLight,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Turn On Main Light", command: "turnOnMainLight" },
+      { label: "Turn Off Main Light", command: "turnOffMainLight" },
+      { label: "Turn On Color Light", command: "turnOnColorLight" },
+      { label: "Turn Off Color Light", command: "turnOffColorLight" },
+      { label: "Main Light Brightness", command: "setMainLightBrightness", parameter: { type: "range", min: 1, max: 100, defaultValue: 80 } },
+      { label: "Main Light Color Temperature", command: "setMainLightColorTemp", parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
+      { label: "Color Light Brightness", command: "setColorLightBrightness", parameter: { type: "range", min: 1, max: 100, defaultValue: 80 } },
+      { label: "Color Light RGB", command: "setColorLightRGB", parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "onlineStatus", label: "Online" },
+      { key: "mainLightPower", label: "Main Light" },
+      { key: "mainLightBrightness", label: "Main Light Brightness" },
+      { key: "mainLightColorTemp", label: "Main Light Color Temperature" },
+      { key: "colorLightPower", label: "Color Light" },
+      { key: "colorLightBrightness", label: "Color Light Brightness" },
+      { key: "colorLightRGB", label: "Color Light RGB" },
+    ],
+  },
+  {
+    key: "candleWarmer",
+    icon: "light",
+    matchers: officialDeviceTypes.candleWarmer,
+    supportsStatus: true,
+    commands: [
+      { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
+      { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", min: 0, max: 100, defaultValue: 80 } },
+    ],
+    statusFields: [
+      { key: "onlineStatus", label: "Online" },
+      { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "power", label: "Power" },
+    ],
+  },
+  {
     key: "motionSensor",
-    matchers: ["motion sensor", "contact sensor"],
-    hide: true,
+    icon: "sensors",
+    matchers: officialDeviceTypes.motionSensor,
+    supportsStatus: true,
+    statusFields: [
+      { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
+      { key: "brightness", label: "Brightness" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+    ],
+  },
+  {
+    key: "contactSensor",
+    icon: "sensors",
+    matchers: officialDeviceTypes.contactSensor,
+    supportsStatus: true,
+    statusFields: [
+      { key: "openState", label: "Contact" },
+      { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
+      { key: "brightness", label: "Brightness" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+    ],
+  },
+  {
+    key: "presenceSensor",
+    icon: "sensors",
+    matchers: officialDeviceTypes.presenceSensor,
+    supportsStatus: true,
+    statusFields: [
+      { key: "detected", label: "Presence", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
+      { key: "lightLevel", label: "Light" },
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+    ],
   },
   {
     key: "remoteButton",
-    matchers: ["remote"],
+    matchers: officialDeviceTypes.remoteButton,
+    supportsStatus: false,
     hide: true,
+  },
+  {
+    key: "universalRemote",
+    matchers: officialDeviceTypes.universalRemote,
+    supportsStatus: true,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "chargingStatus", label: "Charging" },
+    ],
   },
   {
     key: "camera",
-    matchers: ["indoor cam", "pan/tilt cam", "pan/tilt cam 2k", "pan tilt cam"],
+    matchers: officialDeviceTypes.camera,
+    supportsStatus: true,
+    statusFields: [
+      { key: "latestImage", label: "Latest Image" },
+      { key: "imageUrl", label: "Image URL" },
+      { key: "expireAt", label: "Expires" },
+    ],
+  },
+  {
+    key: "outdoorCamera3K",
+    matchers: officialDeviceTypes.outdoorCamera3K,
+    supportsStatus: true,
+    statusFields: [{ key: "latestImage", label: "Latest Image" }],
+  },
+  {
+    key: "solarCamera2K",
+    matchers: officialDeviceTypes.solarCamera2K,
+    supportsStatus: true,
+    commands: [
+      { label: "Enable Motion Detection", command: "enableMotionDetection" },
+      { label: "Disable Motion Detection", command: "disableMotionDetection" },
+    ],
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "online", label: "Online" },
+      { key: "latestImage", label: "Latest Image" },
+    ],
+  },
+  {
+    key: "cameraNoStatus",
+    matchers: officialDeviceTypes.cameraNoStatus,
+    supportsStatus: false,
     hide: true,
   },
   {
-    key: "hub",
-    matchers: ["hub mini", "hub plus", "hub"],
+    key: "visionDoorbell",
+    matchers: officialDeviceTypes.visionDoorbell,
+    supportsStatus: true,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "online", label: "Online" },
+    ],
+  },
+  {
+    key: "videoDoorbellAddonMonitor",
+    matchers: officialDeviceTypes.videoDoorbellAddonMonitor,
+    supportsStatus: false,
+    hide: true,
+  },
+  {
+    key: "legacyHub",
+    matchers: officialDeviceTypes.legacyHub,
+    supportsStatus: false,
+    hide: true,
+  },
+  {
+    key: "aiHub",
+    icon: "hub",
+    matchers: officialDeviceTypes.aiHub,
+    supportsStatus: true,
+    statusFields: [{ key: "onlineStatus", label: "Online" }],
+  },
+  {
+    key: "hub4",
+    icon: "hub",
+    matchers: officialDeviceTypes.hub4,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    statusFields: [
+      ...tempHumidityFields,
+      { key: "lightLevel", label: "Light", formatter: (v) => (v === undefined || v === null ? undefined : String(v)) },
+      { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
+      { key: "onlineStatus", label: "Online" },
+    ],
+  },
+  {
+    key: "homeClimatePanel",
+    icon: "sensors",
+    matchers: officialDeviceTypes.homeClimatePanel,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      ...tempHumidityFields,
+      { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
+      { key: "brightness", label: "Brightness" },
+    ],
+  },
+  {
+    key: "weatherStation",
+    icon: "sensors",
+    matchers: officialDeviceTypes.weatherStation,
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      ...tempHumidityFields,
+    ],
+  },
+  {
+    key: "aiArtFrame",
+    matchers: officialDeviceTypes.aiArtFrame,
+    supportsStatus: true,
+    commands: [
+      { label: "Next", command: "next" },
+      { label: "Previous", command: "previous" },
+      { label: "Delete Image", command: "deleteImage", requiresConfirmation: true, sensitive: true, parameter: { type: "text", required: true, parseAsJson: true, placeholder: "Image ID JSON" } },
+      { label: "Upload Image", command: "uploadImage", parameter: { type: "text", required: true, parseAsJson: true, placeholder: "Image URL JSON" } },
+    ],
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "displayMode", label: "Display Mode" },
+      { key: "imageUrl", label: "Image URL" },
+    ],
+  },
+  {
+    key: "aiArtFrame2",
+    matchers: officialDeviceTypes.aiArtFrame2,
+    supportsStatus: true,
+    commands: [
+      { label: "Next", command: "next" },
+      { label: "Previous", command: "previous" },
+      { label: "Delete Image", command: "deleteImage", requiresConfirmation: true, sensitive: true, parameter: { type: "text", required: true, parseAsJson: true, placeholder: "Image ID JSON" } },
+      { label: "Upload Image", command: "uploadImage", parameter: { type: "text", required: true, parseAsJson: true, placeholder: "Image URL JSON" } },
+    ],
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "displayMode", label: "Display Mode" },
+      { key: "imageUrl", label: "Image URL" },
+      { key: "onlineStatus", label: "Online" },
+    ],
+  },
+  {
+    key: "kataFriends",
+    matchers: officialDeviceTypes.kataFriends,
+    supportsStatus: true,
+    commands: [
+      { label: "Change Mode", command: "mode", parameter: { type: "text", required: true } },
+      { label: "Child Lock", command: "childLock", parameter: { type: "enum", options: [{ label: "Enable", value: true }, { label: "Disable", value: false }], defaultValue: true } },
+      { label: "Back Home", command: "backHome" },
+      { label: "Take Picture", command: "pictureTaking" },
+      { label: "Take Snapshot", command: "snapshots" },
+      { label: "Talk", command: "talk" },
+    ],
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "onlineStatus", label: "Online" },
+      { key: "mode", label: "Mode" },
+      { key: "status", label: "Status" },
+      { key: "childLock", label: "Child Lock" },
+      { key: "hospitalized", label: "Hospitalized" },
+    ],
+  },
+  {
+    key: "aiMindClip",
+    matchers: officialDeviceTypes.aiMindClip,
+    supportsStatus: true,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      { key: "chargingStatus", label: "Charging" },
+      { key: "recordingStatus", label: "Recording" },
+      { key: "uploadStatus", label: "Upload" },
+      { key: "hasUntransferredFiles", label: "Files Pending" },
+    ],
+  },
+  {
+    key: "walletFinder",
+    matchers: officialDeviceTypes.walletFinder,
+    supportsStatus: false,
     hide: true,
   },
 ];
 
 export const deviceDefinitions = definitions;
 
-export const findDeviceDefinition = (deviceType?: string) => {
-  const normalized = normalizeDeviceType(deviceType);
-  let best: { def: DeviceDefinition; score: number } | null = null;
-  for (const definition of definitions) {
-    for (const token of definition.matchers) {
-      if (normalized.includes(token)) {
-        const score = token.length;
-        if (!best || score > best.score) {
-          best = { def: definition, score };
-        }
-      }
-    }
-  }
-  return best?.def;
-};
+const definitionsByName = new Map<string, DeviceDefinition>();
+for (const definition of definitions) {
+  for (const name of definition.matchers) definitionsByName.set(normalizeDeviceType(name), definition);
+}
+
+export const findDeviceDefinition = (deviceType?: string) => definitionsByName.get(normalizeDeviceType(deviceType));
+
+export const supportsDeviceStatus = (deviceType?: string, isInfraredRemote = false) =>
+  !isInfraredRemote && findDeviceDefinition(deviceType)?.supportsStatus === true;
+
+export const supportsEnvironmentStatus = (deviceType?: string, isInfraredRemote = false) =>
+  !isInfraredRemote && findDeviceDefinition(deviceType)?.supportsEnvironmentStatus === true;
+
+export const supportsOnOffConfirmation = (deviceType?: string, isInfraredRemote = false) =>
+  !isInfraredRemote && findDeviceDefinition(deviceType)?.requiresOnOffConfirmation === true;
 
 export const hasDeviceCommands = (deviceType?: string) => {
   const def = findDeviceDefinition(deviceType);
@@ -906,9 +1736,54 @@ export const getStatusFieldsForDevice = (deviceType?: string) => findDeviceDefin
 
 export const shouldHideDevice = (deviceType?: string) => {
   const def = findDeviceDefinition(deviceType);
-  if (def?.hide) return true;
-  if (!def) return false;
-  const hasCommands = (def.commands?.length || 0) > 0;
-  const hasStatus = (def.statusFields?.length || 0) > 0;
-  return !hasCommands && !hasStatus;
+  return def?.hide === true;
 };
+
+// IR remoteType values have their own command set even when they share a physical model name.
+interface RemoteDefinition {
+  aliases: readonly string[];
+  icon?: "tv" | "climate" | "light";
+  power?: boolean;
+  extra?: "ac" | "channel";
+  buttons?: readonly DeviceCommandDefinition[];
+}
+const volume = [
+  { command: "volumeAdd", label: "Volume +" },
+  { command: "volumeSub", label: "Volume -" },
+];
+const playback = [
+  { command: "setMute", label: "Mute" },
+  { command: "Play", label: "Play" },
+  { command: "Pause", label: "Pause" },
+  { command: "Stop", label: "Stop" },
+  { command: "Next", label: "Next" },
+  { command: "Previous", label: "Previous" },
+  { command: "FastForward", label: "Fast Forward" },
+  { command: "Rewind", label: "Rewind" },
+];
+
+const remoteDefinitions: RemoteDefinition[] = [
+  { aliases: ["others"], power: false },
+  { aliases: ["air conditioner"], extra: "ac", icon: "climate" },
+  {
+    aliases: ["tv", "iptv/streamer", "iptv", "streamer", "set top box"],
+    extra: "channel", icon: "tv",
+    buttons: [...volume, { command: "channelAdd", label: "Channel +" }, { command: "channelSub", label: "Channel -" }],
+  },
+  { aliases: ["speaker"], buttons: [...playback, ...volume] },
+  { aliases: ["dvd", "dvd player"], buttons: playback },
+  { aliases: ["fan"], buttons: [
+    { command: "swing", label: "Swing" },
+    { command: "timer", label: "Timer" },
+    { command: "lowSpeed", label: "Low" },
+    { command: "middleSpeed", label: "Medium" },
+    { command: "highSpeed", label: "High" },
+  ] },
+  { aliases: ["light"], icon: "light", buttons: [
+    { command: "brightnessUp", label: "Brightness +" },
+    { command: "brightnessDown", label: "Brightness -" },
+  ] },
+];
+
+export const findRemoteDefinition = (remoteType?: string) =>
+  remoteDefinitions.find(definition => definition.aliases.includes(normalizeDeviceType(remoteType)));

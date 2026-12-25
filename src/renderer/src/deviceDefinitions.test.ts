@@ -1,0 +1,234 @@
+import {
+  findRemoteDefinition,
+  deviceDefinitions,
+  findDeviceDefinition,
+  getStatusFieldsForDevice,
+  officialDeviceTypes,
+  shouldHideDevice,
+  supportsDeviceStatus,
+  supportsEnvironmentStatus,
+  supportsOnOffConfirmation,
+} from "./deviceDefinitions";
+
+const officialApiDeviceTypes = [
+  "AI Hub",
+  "Hub 2",
+  "Hub 3",
+  "Hub 4",
+  "Hub",
+  "Hub Plus",
+  "Hub Mini",
+  "Keypad",
+  "Keypad Touch",
+  "Keypad Vision",
+  "Keypad Vision Pro",
+  "Smart Lock",
+  "Lock Lite",
+  "Smart Lock Pro",
+  "Smart Lock Pro Wifi",
+  "Smart Lock Ultra",
+  "Smart Lock Ultra Max",
+  "Lock Vision",
+  "Lock Vision Pro",
+  "Video Doorbell",
+  "Vision Doorbell",
+  "Blind Tilt",
+  "Curtain",
+  "Curtain3",
+  "Curtain4",
+  "Roller Shade",
+  "Contact Sensor",
+  "Meter",
+  "MeterPlus",
+  "MeterPro",
+  "MeterPro(CO2)",
+  "Motion Sensor",
+  "WoIOSensor",
+  "Presence Sensor",
+  "Water Detector",
+  "Candle Warmer Lamp",
+  "Ceiling Light",
+  "Ceiling Light Pro",
+  "Color Bulb",
+  "Floor Lamp",
+  "RGBIC Neon Rope Light",
+  "RGBIC Neon Wire Rope Light",
+  "RGBICWW Floor Lamp",
+  "RGBICWW Strip Light",
+  "Strip Light",
+  "Strip Light 3",
+  "RGBICWW Light Bars",
+  "Permanent Outdoor Lights",
+  "RGBICWW Ceiling Light",
+  "Robot Vacuum Cleaner S10",
+  "Robot Vacuum Cleaner S20",
+  "Robot Vacuum Cleaner S30",
+  "Robot Vacuum Cleaner K10+ Pro Combo",
+  "Robot Vacuum Cleaner K20 Plus Pro",
+  "K10+",
+  "K10+ Pro",
+  "Robot Vacuum Cleaner S1",
+  "Robot Vacuum Cleaner S1 Plus",
+  "Robot Vacuum Cleaner K11+",
+  "Robot Vacuum Cleaner K11 Plus Pro",
+  "Air Purifier PM2.5",
+  "Air Purifier Table PM2.5",
+  "Air Purifier Table VOC",
+  "Air Purifier VOC",
+  "Battery Circulator Fan",
+  "Circulator Fan",
+  "Humidifier2",
+  "Home Climate Panel",
+  "Humidifier",
+  "Smart Radiator Thermostat",
+  "Standing Fan",
+  "Battery Circulator Fan 2 Pro",
+  "Garage Door Opener",
+  "Outdoor Plug (EU)",
+  "Plug",
+  "Plug Mini (EU)",
+  "Plug Mini (IT)",
+  "Plug Mini (JP)",
+  "Plug Mini (US)",
+  "Relay Switch 1",
+  "Relay Switch 1PM",
+  "Relay Switch 2PM",
+  "Indoor Cam",
+  "Pan/Tilt Cam",
+  "Pan/Tilt Cam 2K",
+  "Pan/Tilt Cam Plus 2K",
+  "Pan/Tilt Cam Plus 3K",
+  "Outdoor Pan/Tilt Cam 3K",
+  "Solar Pan/Tilt Cam 2K",
+  "Remote",
+  "AI Art Frame",
+  "AI Art Frame 2",
+  "WeatherStation",
+  "Kata Friends",
+  "AI MindClip",
+  "remote with screen",
+  "Wallet Finder Card",
+];
+
+describe("device definitions", () => {
+  it.each(officialApiDeviceTypes)("recognizes the official deviceType %s exactly", (deviceType) => {
+    expect(findDeviceDefinition(deviceType)).toBeDefined();
+  });
+
+  it("has no ambiguous exact aliases", () => {
+    const owners = new Map<string, string>();
+    for (const definition of deviceDefinitions) {
+      for (const alias of definition.matchers) {
+        const normalized = alias.trim().toLowerCase();
+        expect(owners.has(normalized)).toBe(false);
+        owners.set(normalized, definition.key);
+      }
+    }
+  });
+
+  it("does not classify a longer unknown model by substring", () => {
+    expect(findDeviceDefinition("Robot Vacuum Cleaner S100")).toBeUndefined();
+    expect(findDeviceDefinition("Hub 40")).toBeUndefined();
+    expect(findDeviceDefinition(undefined)).toBeUndefined();
+  });
+
+  it("uses official status endpoint support for polling", () => {
+    expect(supportsDeviceStatus("Pan/Tilt Cam")).toBe(false);
+    expect(supportsDeviceStatus("Indoor Cam")).toBe(false);
+    expect(supportsDeviceStatus("Pan/Tilt Cam Plus 3K")).toBe(true);
+    expect(supportsDeviceStatus("remote with screen")).toBe(true);
+    expect(supportsDeviceStatus("Meter", true)).toBe(false);
+    expect(supportsDeviceStatus(undefined)).toBe(false);
+  });
+
+  it("exposes environment devices by API capabilities", () => {
+    expect(supportsEnvironmentStatus("Hub 4")).toBe(true);
+    expect(supportsEnvironmentStatus("WeatherStation")).toBe(true);
+    expect(supportsEnvironmentStatus("WoIOSensor")).toBe(true);
+    expect(supportsEnvironmentStatus("Plug Mini (JP)")).toBe(true);
+    expect(supportsEnvironmentStatus("Plug")).toBe(false);
+    expect(supportsEnvironmentStatus("Meter", true)).toBe(false);
+  });
+
+  it("restricts confirmation state to physical plugs and bots", () => {
+    expect(supportsOnOffConfirmation("Bot")).toBe(true);
+    expect(supportsOnOffConfirmation("Plug")).toBe(true);
+    expect(supportsOnOffConfirmation("Bot", true)).toBe(false);
+    expect(supportsOnOffConfirmation("Curtain")).toBe(false);
+  });
+
+  it("keeps Relay Switch 2PM channel targeting fixed and unique", () => {
+    const commands = findDeviceDefinition("Relay Switch 2PM")?.commands ?? [];
+    const channelCommands = commands.filter((command) => command.fixedParameter !== undefined);
+    expect(channelCommands.map((command) => command.id)).toEqual([
+      "turnOn:1",
+      "turnOn:2",
+      "turnOff:1",
+      "turnOff:2",
+      "toggle:1",
+      "toggle:2",
+    ]);
+    expect(channelCommands.map((command) => command.fixedParameter)).toEqual(["1", "2", "1", "2", "1", "2"]);
+    expect(new Set(channelCommands.map((command) => command.id)).size).toBe(6);
+    expect(getStatusFieldsForDevice("Relay Switch 2PM").map((field) => field.key)).toEqual([
+      "switch1Status",
+      "switch2Status",
+      "switch1Voltage", "switch2Voltage", "switch1Power", "switch2Power",
+      "switch1UsedElectricity", "switch2UsedElectricity",
+      "switch1ElectricCurrent", "switch2ElectricCurrent",
+      "online", "calibrate", "position", "isStuck",
+    ]);
+  });
+
+  it("uses the specific control family and command values for newer devices", () => {
+    expect(findDeviceDefinition("Blind Tilt")?.controlFamily).toBeUndefined();
+    expect(findDeviceDefinition("Blind Tilt")?.commands?.map((command) => command.command)).toContain("fullyOpen");
+    expect(findDeviceDefinition("Robot Vacuum Cleaner S10")?.key).toBe("vacuumS10S20");
+    expect(findDeviceDefinition("Robot Vacuum Cleaner S10")?.commands?.map((command) => command.command)).toContain("startClean");
+    expect(findDeviceDefinition("RGBICWW Ceiling Light")?.commands?.map((command) => command.command)).toContain("setMainLightBrightness");
+    expect(findDeviceDefinition("Battery Circulator Fan 2 Pro")?.commands?.find((command) => command.command === "setNightLightMode")?.parameter).toMatchObject({
+      type: "enum",
+      options: [{ value: "off" }, { value: "0" }, { value: "1" }],
+    });
+  });
+
+  it("shows unknown-state placeholders without inventing an off or dry reading", () => {
+    const humidifierWater = getStatusFieldsForDevice("Humidifier").find((field) => field.key === "lackWater");
+    const hubMotion = getStatusFieldsForDevice("Hub 3").find((field) => field.key === "moveDetected");
+    expect(humidifierWater?.formatter?.(undefined)).toBeUndefined();
+    expect(hubMotion?.formatter?.(undefined)).toBeUndefined();
+    expect(hubMotion?.formatter?.(false)).toBe("Idle");
+  });
+
+  it("keeps read-only devices visible while hiding only explicit types", () => {
+    expect(shouldHideDevice("Presence Sensor")).toBe(false);
+    expect(shouldHideDevice("Video Doorbell")).toBe(false);
+    expect(shouldHideDevice("AI Hub")).toBe(false);
+    expect(shouldHideDevice("Hub Plus")).toBe(true);
+    expect(shouldHideDevice("Unrecognized Device")).toBe(false);
+  });
+
+  it("publishes unique explicit API aliases for the new type table", () => {
+    const aliases = Object.values(officialDeviceTypes).flatMap((types) => [...types]);
+    expect(aliases.length).toBeGreaterThan(officialApiDeviceTypes.length);
+  });
+});
+
+it("uses separate remote controls for DVD, Speaker and custom remote types", () => {
+  const commands = (type: string) => findRemoteDefinition(type)?.buttons?.map(button => button.command);
+  expect(commands("DVD")).toContain("Play");
+  expect(commands("DVD Player")).not.toContain("volumeSub");
+  expect(commands("Speaker")).toContain("volumeSub");
+  expect(findRemoteDefinition("Others")?.power).toBe(false);
+  expect(findRemoteDefinition(" IPTV/Streamer ")?.extra).toBe("channel");
+});
+
+it("does not merge independent buttons that call the same API command", () => {
+  for (const definition of deviceDefinitions) {
+    const ids = (definition.commands ?? []).map(command => command.id ?? command.command);
+    expect(new Set(ids).size).toBe(ids.length);
+  }
+  expect(findDeviceDefinition("Standing Fan")?.commands?.filter(command => command.command === "setOscillation")
+    .map(command => command.fixedParameter)).toEqual(["on", "off"]);
+  expect(findDeviceDefinition("RGBICWW Ceiling Light")?.commands?.map(c => c.command)).toContain("turnOff");
+});

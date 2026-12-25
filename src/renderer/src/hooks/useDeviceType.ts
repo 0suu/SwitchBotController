@@ -1,55 +1,34 @@
-import { useMemo } from "react";
+import { COMMAND_TOGGLE, COMMAND_SET_BRIGHTNESS, COMMAND_SET_COLOR, COMMAND_SET_COLOR_TEMPERATURE } from "../constants/commandConstants";
 import { AnyDevice } from "../../../api/types";
-import { findDeviceDefinition } from "../deviceDefinitions";
+import { findDeviceDefinition, findRemoteDefinition } from "../deviceDefinitions";
 
 export const useDeviceType = (device: AnyDevice) => {
-  const definition = useMemo(() => findDeviceDefinition(device.deviceType), [device.deviceType]);
+  const isInfraredRemote = "isInfraredRemote" in device && device.isInfraredRemote === true;
+  const definition = isInfraredRemote ? undefined : findDeviceDefinition(device.deviceType);
   const isHiddenByDefinition = definition?.hide;
-  const rawType = (device.deviceType || (device as any).remoteType || "").toLowerCase();
-  const isInfraredRemote = !!(device as any).isInfraredRemote;
+  const controlFamily = definition?.controlFamily;
 
-  const normalizedType = rawType;
-  const normalizedTypeCompact = useMemo(
-    () => normalizedType.replace(/[^a-z0-9]/g, ""),
-    [normalizedType]
-  );
+  const isBot = controlFamily === "bot";
+  const isPlug = controlFamily === "plug";
+  const isCurtain = controlFamily === "curtain";
+  const isLock = controlFamily === "lock";
+  const isCeilingLight = controlFamily === "ceilingLight";
+  const isLight = isCeilingLight || controlFamily === "lighting";
+  const isHumidifier = controlFamily === "humidifier" || controlFamily === "evaporativeHumidifier";
+  const isEvaporativeHumidifier = controlFamily === "evaporativeHumidifier";
+  const isFan = controlFamily === "fan";
+  const isVacuum = controlFamily === "vacuumBasic";
+  const supports = (name: string) => !!definition?.commands?.some(item => item.command === name);
+  const supportsLightToggle = isLight && supports(COMMAND_TOGGLE);
+  const supportsLightBrightness = isLight && supports(COMMAND_SET_BRIGHTNESS);
+  const supportsLightColorTemperature = isLight && supports(COMMAND_SET_COLOR_TEMPERATURE);
+  const supportsLightColor = isLight && supports(COMMAND_SET_COLOR);
+  const supportsLockDeadbolt = isLock && supports("deadbolt");
 
-  const isBot = !isInfraredRemote && normalizedType === "bot";
-  const isPlug = !isInfraredRemote && normalizedType.includes("plug");
-  const isCurtain = !isInfraredRemote && (normalizedType.includes("curtain") || normalizedType.includes("blind tilt"));
-  const isLock = !isInfraredRemote && normalizedType.includes("lock");
-  const isCeilingLight = !isInfraredRemote && (definition?.key === "ceilingLight" || normalizedTypeCompact.includes("ceilinglight"));
-  const isFloorLamp = !isInfraredRemote && normalizedType.includes("floor lamp");
-  const isStripLight3 = !isInfraredRemote && normalizedType.includes("strip light 3");
-  const isStripLight = !isInfraredRemote && normalizedType.includes("strip light");
-  const isColorBulb = !isInfraredRemote && (normalizedType.includes("color bulb") || normalizedType === "bulb" || normalizedType.includes("bulb"));
-  const isLight = !isInfraredRemote && (isCeilingLight || isFloorLamp || isStripLight || isStripLight3 || isColorBulb || normalizedType.includes("light"));
-  const isHumidifier = !isInfraredRemote && normalizedType.includes("humidifier");
-  const isEvaporativeHumidifier = isHumidifier && (normalizedType.includes("evaporative") || normalizedType.includes("humidifier2"));
-  const isFan = !isInfraredRemote && normalizedType.includes("fan");
-  const isVacuum = !isInfraredRemote && (normalizedType.includes("vacuum") || normalizedType.includes("cleaner"));
-  const isPlugMini = !isInfraredRemote && normalizedType.includes("plug mini");
-  const isLockLite = !isInfraredRemote && normalizedType.includes("lock lite");
-  const isLockPro = !isInfraredRemote && normalizedType.includes("lock pro");
-  const isLockUltra = !isInfraredRemote && normalizedType.includes("lock ultra");
+  const remoteTypeLabel = ("remoteType" in device && device.remoteType) || device.deviceType;
+  const remote = isInfraredRemote ? findRemoteDefinition(remoteTypeLabel) : undefined;
 
-  const supportsPlugToggle = false; // per requirement: only on/off for plug family
-  const supportsLightToggle = isLight;
-  const supportsLightBrightness = isColorBulb || isStripLight || isStripLight3 || isFloorLamp || isCeilingLight;
-  const supportsLightColorTemperature = isColorBulb || isStripLight3 || isFloorLamp || isCeilingLight;
-  const supportsLightColor = isColorBulb || isStripLight || isStripLight3 || isFloorLamp;
-  const supportsLockDeadbolt = (isLock && !isLockLite) || isLockPro || isLockUltra;
-
-  const remoteTypeLabel = (device as any).remoteType || device.deviceType;
-  const remoteTypeLower = (remoteTypeLabel || "").toLowerCase();
-  const remoteSupportsDefaultCommands = remoteTypeLower !== "others";
-  const isRemoteAC = isInfraredRemote && remoteTypeLower.includes("air conditioner");
-  const isRemoteTV = isInfraredRemote && (remoteTypeLower.includes("tv") || remoteTypeLower.includes("iptv") || remoteTypeLower.includes("streamer") || remoteTypeLower.includes("set top"));
-  const isRemoteSpeaker = isInfraredRemote && (remoteTypeLower.includes("speaker") || remoteTypeLower.includes("dvd"));
-  const isRemoteFan = isInfraredRemote && remoteTypeLower.includes("fan");
-  const isRemoteLight = isInfraredRemote && remoteTypeLower.includes("light");
-
-  const hasPredefinedControls = isInfraredRemote || isBot || isPlug || isCurtain || isLock || isLight || isHumidifier || isFan || isVacuum;
+  const hasPredefinedControls = isInfraredRemote || Boolean(controlFamily);
 
   return {
     definition,
@@ -65,20 +44,13 @@ export const useDeviceType = (device: AnyDevice) => {
     isEvaporativeHumidifier,
     isFan,
     isVacuum,
-    isPlugMini,
-    supportsPlugToggle,
     supportsLightToggle,
     supportsLightBrightness,
     supportsLightColorTemperature,
     supportsLightColor,
     supportsLockDeadbolt,
     remoteTypeLabel,
-    remoteSupportsDefaultCommands,
-    isRemoteAC,
-    isRemoteTV,
-    isRemoteSpeaker,
-    isRemoteFan,
-    isRemoteLight,
+    remote,
     hasPredefinedControls,
   };
 };
