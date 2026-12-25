@@ -23,7 +23,7 @@ The author assumes no responsibility or liability for any issues, malfunctions, 
 See [Device Support Matrix / 対応デバイス一覧](DEVICE_SUPPORT_MATRIX.md) for the full list of devices from the official SwitchBot API documentation and their support status (`〇` / `△` / `?` / `×`) in this app.
 
 ## Requirements
-- Node.js 20 or later (recommended, Electron 36 based)
+- Node.js 24 recommended (Electron 45)
 - npm
 - A SwitchBot account and Cloud API **Open Token** and **Secret Key** (configured inside the app under `Settings`)
 
