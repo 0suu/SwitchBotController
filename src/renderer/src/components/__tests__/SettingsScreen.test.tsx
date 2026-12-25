@@ -3,7 +3,8 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
-import devices from "@store/slices/deviceSlice";
+import devices, { fetchDeviceStatus, selectPollTargets } from "@store/slices/deviceSlice";
+import { sessionChanged } from "@store/session";
 import settingsReducer from '@store/slices/settingsSlice'; // Using path alias
 import { SettingsScreen } from '../SettingsScreen'; // Relative path to component
 
@@ -40,6 +41,26 @@ describe('SettingsScreen', () => {
     // Check for the main title "API Settings"
     // Using a matcher that is flexible with text content (e.g. to ignore case or partial matches if needed)
     expect(screen.getByRole('heading', { name: /Settings/i, level: 4 })).toBeInTheDocument();
+  });
+
+  it("reuses polling targets during status updates and refreshes the estimate when the list changes", () => {
+    const store = createTestStore();
+    const meter = { deviceId: "a", deviceName: "A", deviceType: "Meter", hubDeviceId: "hub", enableCloudService: true };
+    const second = { ...meter, deviceId: "b" };
+    store.dispatch(sessionChanged({
+      deviceList: [meter, { ...second, enableCloudService: false }],
+      infraredRemoteList: [{ deviceId: "ir", remoteType: "Fan", deviceName: "IR", hubDeviceId: "hub" }],
+    }));
+    render(<Provider store={store}><SettingsScreen /></Provider>);
+    expect(screen.getByText(/1 devices, every 60s/)).toBeInTheDocument();
+    const before = selectPollTargets.recomputations();
+    act(() => { store.dispatch(fetchDeviceStatus.pending("request", "a")); });
+    expect(selectPollTargets.recomputations()).toBe(before);
+    act(() => { store.dispatch(sessionChanged({ deviceList: [meter, second], infraredRemoteList: [] })); });
+    expect(screen.getByText(/2 devices, every 60s/)).toBeInTheDocument();
+    expect(selectPollTargets.recomputations()).toBe(before + 1);
+    act(() => { store.dispatch(sessionChanged(null)); });
+    expect(screen.queryByText(/devices, every/)).not.toBeInTheDocument();
   });
 
   it("preserves unfinished credential edits and rejects invalid polling values", () => {

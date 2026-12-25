@@ -1,5 +1,5 @@
 // src/renderer/src/store/slices/deviceSlice.ts
-import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
+import { createAsyncThunk, createSelector, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { switchBotApi, SwitchBotError, CommandResponseBody } from "../../../../api/apiClient";
 import { AnyDevice, DeviceListResponseBody, DeviceStatusResponseBody } from "../../../../api/types";
 import type { CommandType } from "../../constants/commandConstants";
@@ -194,7 +194,8 @@ export const sendDeviceCommand = createAsyncThunk(
 export const pollAllDeviceStatuses = createAsyncThunk(
   "devices/pollAllDeviceStatuses",
   async (_, { getState, rejectWithValue, dispatch, requestId }) => {
-    const { settings, devices: deviceState } = getState() as RootState;
+    const state = getState() as RootState;
+    const { settings, devices: deviceState } = state;
     const sessionGeneration = deviceState.sessionGeneration;
     if (!isMockMode) {
       if (!settings.isTokenValidated) {
@@ -204,7 +205,7 @@ export const pollAllDeviceStatuses = createAsyncThunk(
     if (!deviceState.devices || deviceState.devices.length === 0) {
       return rejectWithValue("No devices to poll.");
     }
-    const targets = getPollTargets(deviceState.devices);
+    const targets = selectPollTargets(state);
     dispatch(beginPolledStatusRequest({ requestId, deviceIds: targets.map((device) => device.deviceId) }));
     let rateLimited = false;
     let nextIndex = 0;
@@ -363,6 +364,8 @@ export const {
   completePolledStatusRequest,
 } = deviceSlice.actions;
 export const selectAllDevices = (state: RootState) => state.devices.devices;
+export const selectPollTargets = createSelector([selectAllDevices], getPollTargets);
+export const selectPollingDeviceCount = (state: RootState) => selectPollTargets(state).length;
 export const selectDeviceByIdFromList = (state: RootState, deviceId: string) =>
   state.devices.devices.find((device) => device.deviceId === deviceId);
 export const selectDevicesLoading = (state: RootState) => state.devices.deviceListRequestId !== null;
