@@ -19,8 +19,7 @@ module.exports = {
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js'], // Setup file for jest-dom and other global setups
   transform: {
     '^.+\\.tsx?$': ['ts-jest', {
-      tsconfig: '<rootDir>/src/renderer/tsconfig.json', // Point to specific tsconfig for renderer tests
-                                                        // Or a general tsconfig if testing main/preload too
+      tsconfig: '<rootDir>/src/renderer/tsconfig.test.json',
     }],
   },
   // Ignore patterns for main/preload if running tests primarily for renderer code with JSDOM
@@ -29,13 +28,11 @@ module.exports = {
   //   '<rootDir>/src/main/',
   //   '<rootDir>/src/preload/'
   // ],
-  collectCoverage: true,
+  collectCoverage: false,
   coverageReporters: ['json', 'lcov', 'text', 'clover'],
   coverageDirectory: 'coverage',
   coveragePathIgnorePatterns: [
     '/node_modules/',
-    '<rootDir>/src/main/', // Excluding main process for now as it needs different test setup
-    '<rootDir>/src/preload/', // Excluding preload for now
     '<rootDir>/src/api/types.ts', // Type definitions
     '<rootDir>/src/renderer/src/global.d.ts', // Type definitions
     '<rootDir>/src/renderer/vite.config.ts',

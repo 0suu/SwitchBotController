@@ -1,4 +1,4 @@
-import { AnyDevice, DeviceListResponseBody, DeviceStatusResponseBody, SceneListResponseBody } from "./types";
+import { AnyDevice, DeviceListResponseBody, DeviceStatusResponseBody, InfraredRemote, SceneListResponseBody } from "./types";
 import { deviceDefinitions } from "../renderer/src/deviceDefinitions";
 
 const HUB_ID = "mock-hub-all-types";
@@ -74,7 +74,7 @@ const mockDeviceEntries = buildMockDeviceAndStatus();
 
 const mockDevices: AnyDevice[] = mockDeviceEntries.map((entry) => entry.device);
 
-const mockInfraredRemotes: AnyDevice[] = [
+const mockInfraredRemotes: InfraredRemote[] = [
   {
     deviceId: "ir-tv",
     deviceName: "テレビ（モック）",
@@ -120,7 +120,7 @@ export const mockSwitchBotBridge = {
     };
     return { success: true, data: successResponse(body) };
   },
-  async getDeviceStatus(deviceId: string): Promise<{ success: boolean; data: { statusCode: number; message: string; body: DeviceStatusResponseBody } }> {
+  async getDeviceStatus(deviceId: string) {
     const status = mockStatuses[deviceId];
     if (!status) {
       return { success: false, error: "Device not found" };

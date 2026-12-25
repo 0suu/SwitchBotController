@@ -5,7 +5,6 @@ on:
   push:
     branches: [ "main", "develop" ] # Or your primary branches
   pull_request:
-    branches: [ "main", "develop" ]
   workflow_dispatch:
 
 jobs:
@@ -14,7 +13,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [18.x] # Specify Node.js versions to test against
+        node-version: [24.x]
 
     steps:
       - name: Checkout repository
@@ -33,8 +32,11 @@ jobs:
         run: npm test
 
       - name: TypeScript compile check
-        run: npm run build:electron:main && npm run build:electron:preload && npx tsc --project src/renderer/tsconfig.json --noEmit
+        run: npm run typecheck
 
       - name: Build application
         run: npm run build
+
+      - name: Build Web demo
+        run: npm run build:web
 

@@ -23,6 +23,6 @@
     },
     "types": ["node"]
   },
-  "include": ["src/renderer/src/**/*"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "include": ["src/**/*", "../api/**/*", "../appMode.ts"],
+  "exclude": ["**/__tests__/**", "**/*.test.*", "../api/__tests__/**"]
 }
