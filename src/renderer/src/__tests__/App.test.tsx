@@ -17,11 +17,11 @@ const list = {
   ],
   infraredRemoteList: [{ deviceId: "ir", remoteType: "Others" }],
 };
-async function start(seconds: number) {
+async function start(seconds: number, initialList = list) {
   const store = configureStore({ reducer: { devices, scenes, settings } });
   preferences.getAll.mockResolvedValue({ pollingIntervalSeconds: seconds });
   bridge.hasCredentials.mockResolvedValue(true);
-  bridge.getDevices.mockResolvedValue({ success: true, data: { statusCode: 100, body: list } });
+  bridge.getDevices.mockResolvedValue({ success: true, data: { statusCode: 100, body: initialList } });
   let view!: ReturnType<typeof render>;
   await act(async () => {
     view = render(<StrictMode><Provider store={store}><App /></Provider></StrictMode>);
@@ -54,6 +54,22 @@ it("reuses the validated list and pauses polling while hidden, including repeate
   view.unmount();
   await jest.advanceTimersByTimeAsync(87_000);
   expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(21);
+});
+
+it("keeps every device accessible on returning from details or settings", async () => {
+  const deviceList = Array.from({ length: 25 }, (_, i) => ({
+    deviceId: String(i), deviceType: "Meter", deviceName: "Room " + i,
+  }));
+  await start(0, { deviceList, infraredRemoteList: [] });
+  const expectAllDevices = () => expect(screen.getAllByText(/^Room \d+$/)).toHaveLength(deviceList.length);
+  expectAllDevices();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Room 24" })); });
+  fireEvent.click(screen.getByRole("button", { name: "Back to List" }));
+  expectAllDevices();
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+  expectAllDevices();
+  expect(bridge.getDevices).toHaveBeenCalledTimes(1);
 });
 
 it("keeps manual refresh available with automatic polling off", async () => {

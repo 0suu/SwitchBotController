@@ -29,8 +29,6 @@ import SwapVertIcon from "@mui/icons-material/SwapVert";
 import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import { AnyDevice } from "../../../api/types";
 
-const PAGE_SIZE = 12;
-
 // Animation variants
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -65,7 +63,6 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const isTokenValid = useSelector(selectIsTokenValidated);
   const apiTokenSet = useSelector(selectHasCredentials);
   const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(PAGE_SIZE);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -102,7 +99,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
     [orderedDevices]
   );
 
-  // Reordering always operates on the complete list, independent of search and pagination.
+  // Reordering always operates on the complete list, independent of search.
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return filteredDevices;
@@ -314,10 +311,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
 
       {!isReorderMode && filteredDevices.length > 0 && (
         <TextField fullWidth type="search" size="small" label={t("Filter devices")}
-          value={query} sx={{ mb: 3 }} onChange={event => {
-            setQuery(event.target.value);
-            setLimit(PAGE_SIZE);
-          }} />
+          value={query} sx={{ mb: 3 }} onChange={event => setQuery(event.target.value)} />
       )}
       {!isReorderMode && filteredDevices.length > 0 && matches.length === 0 && (
         <Typography role="status">{t("No matching devices")}</Typography>
@@ -354,7 +348,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
               ? reorderList
                 .map((deviceId) => filteredDeviceMap.get(deviceId))
                 .filter((device): device is AnyDevice => !!device)
-              : matches.slice(0, limit)
+              : matches
             ).map((device) => (
               <motion.div variants={itemVariants} layout={shouldAnimateLayout} key={device.deviceId}>
                 <Box
@@ -401,13 +395,6 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
           </AnimatePresence>
         </Box>
       </motion.div>
-      {!isReorderMode && limit < matches.length && (
-        <Box sx={{ textAlign: "center", mt: 3 }}>
-          <Button variant="outlined" onClick={() => setLimit(current => current + PAGE_SIZE)}>
-            {t("Show more devices")} ({limit} / {matches.length})
-          </Button>
-        </Box>
-      )}
     </Container>
   );
 };

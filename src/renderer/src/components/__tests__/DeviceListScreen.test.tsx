@@ -19,15 +19,17 @@ function makeStore() {
   return store;
 }
 
-it("searches beyond the first page and keeps every device when ordering from filtered results", async () => {
+it("shows every device and keeps the full order when reordering from filtered results", async () => {
   const store = makeStore();
   render(<Provider store={store}><DeviceListScreen onDeviceSelect={jest.fn()} /></Provider>);
   const search = screen.getByRole("searchbox");
-  expect(screen.queryByText("Room 12")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Show more devices/ }));
+  expect(screen.getAllByText(/^Room \d+$/)).toHaveLength(deviceList.length);
+  expect(screen.queryByRole("button", { name: /Show more devices/ })).toBeNull();
   expect(screen.getByText("Room 12")).toBeInTheDocument();
   fireEvent.change(search, { target: { value: "unknown" } });
   expect(screen.getByRole("status")).toHaveTextContent("No matching devices");
+  fireEvent.change(search, { target: { value: "room" } });
+  expect(screen.getAllByText(/^Room \d+$/)).toHaveLength(deviceList.length);
   fireEvent.change(search, { target: { value: " pLuS " } });
   await waitFor(() => expect(screen.queryByText("Room 1")).toBeNull());
   expect(screen.getByText("Room 12")).toBeInTheDocument();

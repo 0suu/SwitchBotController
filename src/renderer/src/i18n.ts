@@ -180,7 +180,6 @@ const en: Dictionary = {
   "Open downloads": "Open downloads",
   "Filter devices": "Search by device name or type",
   "Demo only": "Demo mode · No real devices connected",
-  "Show more devices": "Show more devices",
 };
 
 const ja: Dictionary = {
@@ -595,7 +594,6 @@ const ja: Dictionary = {
   "default or command-specific": "default または操作に応じた値",
   "default, 0,ff,50, etc.": "例 default、0,ff,50",
   "command": "command（標準）",
-  "Show more devices": "さらに表示",
   "online": "オンライン",
   "offline": "オフライン",
   "open": "開",
