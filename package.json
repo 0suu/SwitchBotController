@@ -7,6 +7,7 @@
   "scripts": {
     "test": "jest",
     "test:desktop": "electron smoke.cjs",
+    "test:web": "electron scripts/smoke-web.cjs",
     "typecheck": "tsc --noEmit -p src/renderer && tsc --noEmit -p src/renderer/tsconfig.test.json && tsc --noEmit -p tsconfig.json",
     "start": "npm run build:electron && electron .",
     "dev": "cross-env NODE_ENV=development concurrently \"npm run dev:vite\" \"npm run dev:electron\"",

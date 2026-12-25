@@ -57,6 +57,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:desktop
+      - run: npm run build:web
+      - run: npm run test:web
       - name: Verify unpacked application
         run: npx --no-install electron-builder --dir --publish never
 

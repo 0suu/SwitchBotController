@@ -12,8 +12,7 @@ const exposeElectronStore = () => {
 const exposeSwitchBotBridge = () => {
   if (typeof window === "undefined") return;
   if (!window.switchBotBridge) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    window.switchBotBridge = mockSwitchBotBridge as any;
+    window.switchBotBridge = mockSwitchBotBridge;
   }
 };
 
