@@ -4,14 +4,15 @@ import {
   Box,
   Button,
   MenuItem,
-  Slider,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
-import { clamp, hexToRgbParameter, SectionLabel } from "./utils";
+import { getCommandRange } from "../../deviceDefinitions";
+import { CommandSlider, rangeValue } from "./CommandSlider";
+import { hexToRgbParameter, SectionLabel } from "./utils";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 import {
@@ -48,16 +49,16 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   const {
     isCeilingLight,
     supportsLightToggle,
-    supportsLightBrightness,
-    supportsLightColorTemperature,
     supportsLightColor,
   } = useDeviceType(device);
 
+  const brightnessRange = getCommandRange(device.deviceType, COMMAND_SET_BRIGHTNESS);
+  const temperatureRange = getCommandRange(device.deviceType, COMMAND_SET_COLOR_TEMPERATURE);
   const isTokenValid = useSelector(selectIsTokenValidated);
 
   const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "light", {
-    brightness: 80,
-    colorTemp: 4000,
+    brightness: brightnessRange?.defaultValue ?? brightnessRange?.min ?? 0,
+    colorTemp: temperatureRange?.defaultValue ?? temperatureRange?.min ?? 0,
     color: "#ffffff",
   });
   const { brightness, colorTemp, color } = draft;
@@ -160,10 +161,10 @@ export const LightControls: React.FC<DeviceControlProps> = ({
           size="small"
           variant="contained"
           onClick={() => {
-            if (isCeilingLight) {
+            if (isCeilingLight && brightnessRange) {
               sendCommand(
                 COMMAND_SET_BRIGHTNESS,
-                Math.round(clamp(brightness, 1, 100))
+                Math.round(rangeValue(brightnessRange, brightness))
               );
               return;
             }
@@ -226,50 +227,26 @@ export const LightControls: React.FC<DeviceControlProps> = ({
           )}
         </Stack>
       )}
-      {supportsLightBrightness && (
+      {brightnessRange && (
         <Box sx={sliderContainerSx}>
-          <Typography variant="caption" color="text.secondary">
-            {t("Brightness")}
-          </Typography>
-          <Slider
-            size="small"
+          <CommandSlider
+            range={brightnessRange}
+            label={t("Brightness")}
             value={brightness}
-            min={1}
-            max={100}
-            onChange={(_, value) =>
-              setDraft((current) => ({ ...current, brightness: value as number }))
-            }
-            onChangeCommitted={(_, value) =>
-              sendCommand(COMMAND_SET_BRIGHTNESS, Math.round(value as number))
-            }
-            valueLabelDisplay="auto"
-            aria-label={t("Brightness")}
+            onChange={value => setDraft(current => ({ ...current, brightness: value }))}
+            onCommit={value => sendCommand(COMMAND_SET_BRIGHTNESS, value)}
             disabled={controlsDisabled}
           />
         </Box>
       )}
-      {supportsLightColorTemperature && (
+      {temperatureRange && (
         <Box sx={sliderContainerSx}>
-          <Typography variant="caption" color="text.secondary">
-            {t("Color temperature (2700-6500K)")}
-          </Typography>
-          <Slider
-            size="small"
+          <CommandSlider
+            range={temperatureRange}
+            label={t("Color temperature")}
             value={colorTemp}
-            min={2700}
-            max={6500}
-            step={100}
-            onChange={(_, value) =>
-              setDraft((current) => ({ ...current, colorTemp: value as number }))
-            }
-            onChangeCommitted={(_, value) =>
-              sendCommand(
-                COMMAND_SET_COLOR_TEMPERATURE,
-                Math.round(value as number)
-              )
-            }
-            valueLabelDisplay="auto"
-            aria-label={t("Color temperature")}
+            onChange={value => setDraft(current => ({ ...current, colorTemp: value }))}
+            onCommit={value => sendCommand(COMMAND_SET_COLOR_TEMPERATURE, value)}
             disabled={controlsDisabled}
           />
         </Box>

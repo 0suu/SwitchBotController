@@ -1,0 +1,89 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { configureStore } from "@reduxjs/toolkit";
+import { Provider } from "react-redux";
+import type { ComponentType } from "react";
+import type { DeviceControlProps } from "../DeviceControls.types";
+import settings from "../../../store/slices/settingsSlice";
+import scenes from "../../../store/slices/sceneSlice";
+import devices from "../../../store/slices/deviceSlice";
+import { LightControls } from "../LightControls";
+import { CurtainControls } from "../CurtainControls";
+import { FanControls } from "../FanControls";
+import { HumidifierControls } from "../HumidifierControls";
+import { VacuumControls } from "../VacuumControls";
+
+async function renderPanel(Panel: ComponentType<DeviceControlProps>, deviceType: string) {
+  const store = configureStore({ reducer: { settings, devices, scenes } });
+  const device = { deviceType, deviceId: "test", deviceName: "Name", hubDeviceId: "hub", enableCloudService: true };
+  const sendCommand = jest.fn();
+  await act(async () => {
+    render(
+      <Provider store={store}>
+        <Panel device={device} sendCommand={sendCommand} controlsDisabled={false} showChildLockControls />
+      </Provider>
+    );
+  });
+  return sendCommand;
+}
+
+it.each([
+  ["Floor Lamp", 0], ["RGBICWW Floor Lamp", 0], ["Strip Light 3", 0],
+  ["Ceiling Light", 1], ["Color Bulb", 1], ["Strip Light", 1],
+] as const)("uses the brightness limits for %s and sends the lower bound", async (model, min) => {
+  const send = await renderPanel(LightControls, model);
+  const brightness = screen.getByRole("slider", { name: "Brightness" });
+  expect(brightness).toHaveAttribute("min", String(min));
+  expect(brightness).toHaveAttribute("max", "100");
+  fireEvent.change(brightness, { target: { value: String(min) } });
+  expect(send).toHaveBeenCalledWith("setBrightness", min);
+  const temperature = screen.queryByRole("slider", { name: "Color temperature" });
+  if (model === "Strip Light") {
+    expect(temperature).toBeNull();
+  } else {
+    expect(temperature).toHaveAttribute("step", "100");
+    expect(temperature).toHaveValue("4000");
+  }
+});
+
+it("encodes the curtain position using the model's setPosition parameter", async () => {
+  const send = await renderPanel(CurtainControls, "Curtain4");
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "25" } });
+  expect(send).toHaveBeenCalledWith("setPosition", "0,ff,25");
+});
+
+it("allows suction level zero", async () => {
+  const send = await renderPanel(VacuumControls, "K10+ Pro");
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+  expect(send).toHaveBeenCalledWith("PowLevel", 0);
+});
+
+it("uses the fan's own wind and nightlight codes", async () => {
+  const send = await renderPanel(FanControls, "Battery Circulator Fan");
+  fireEvent.click(screen.getByRole("button", { name: "Baby" }));
+  fireEvent.click(screen.getByRole("button", { name: "Nightlight Dim" }));
+  expect(send.mock.calls).toEqual([["setWindMode", "baby"], ["setNightLightMode", "2"]]);
+});
+
+it("distinguishes atomization presets from a manual percentage", async () => {
+  const send = await renderPanel(HumidifierControls, "Humidifier");
+  fireEvent.click(screen.getByRole("button", { name: "High" }));
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "22" } });
+  expect(send.mock.calls).toEqual([["setMode", "103"], ["setMode", 22]]);
+  expect(screen.queryByRole("button", { name: "Child Lock On" })).toBeNull();
+});
+
+it("keeps the target humidity as a draft until an evaporative mode is selected", async () => {
+  const send = await renderPanel(HumidifierControls, "Humidifier2");
+  const target = screen.getByRole("slider", { name: "Target humidity" });
+  expect(target).toHaveValue("60");
+  fireEvent.change(target, { target: { value: "62" } });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Humidity" }));
+  fireEvent.click(screen.getByRole("button", { name: "Level 4" }));
+  fireEvent.click(screen.getByRole("button", { name: "Child Lock Off" }));
+  expect(send.mock.calls).toEqual([
+    ["setMode", { mode: 5, targetHumidify: 62 }],
+    ["setMode", { mode: 1, targetHumidify: 62 }],
+    ["setChildLock", false],
+  ]);
+});

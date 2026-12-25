@@ -1,8 +1,10 @@
 import React from "react";
-import { Box, Button, Slider, Typography } from "@mui/material";
+import { Box, Button } from "@mui/material";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
-import { clamp, SectionLabel } from "./utils";
+import { getCommandRange, getCommandOptions } from "../../deviceDefinitions";
+import { CommandSlider } from "./CommandSlider";
+import { SectionLabel } from "./utils";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 import {
   COMMAND_TURN_OFF,
@@ -16,8 +18,9 @@ export const FanControls: React.FC<DeviceControlProps> = ({
   dense,
 }) => {
   const { t } = useTranslation();
+  const range = getCommandRange(device.deviceType, "setWindSpeed");
   const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "fan", {
-    fanSpeed: 50,
+    fanSpeed: range?.defaultValue ?? range?.min ?? 0,
   });
   const { fanSpeed } = draft;
 
@@ -56,59 +59,34 @@ export const FanControls: React.FC<DeviceControlProps> = ({
           {t("Off")}
         </Button>
       </Box>
-      <Box sx={buttonGridSx}>
-        {["direct", "natural", "sleep", "baby"].map((mode) => (
-          <Button
-            key={mode}
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("setWindMode", mode)}
+      {["setWindMode", "setNightLightMode"].map(command => (
+        <Box key={command} sx={buttonGridSx}>
+          {getCommandOptions(device.deviceType, command).map(({ label, value }) => (
+            <Button
+              key={label}
+              size="small"
+              variant="outlined"
+              onClick={() => sendCommand(command, value)}
+              disabled={controlsDisabled}
+              fullWidth
+            >
+              {t(label)}
+            </Button>
+          ))}
+        </Box>
+      ))}
+      {range && (
+        <Box sx={sliderContainerSx}>
+          <CommandSlider
+            range={range}
+            label={t("Fan speed")}
+            value={fanSpeed}
+            onChange={value => setDraft(current => ({ ...current, fanSpeed: value }))}
+            onCommit={value => sendCommand("setWindSpeed", value)}
             disabled={controlsDisabled}
-            fullWidth
-          >
-            {t(mode.charAt(0).toUpperCase() + mode.slice(1))}
-          </Button>
-        ))}
-      </Box>
-      <Box sx={buttonGridSx}>
-        {[
-          { label: "Nightlight Off", value: "off" },
-          { label: "Nightlight Bright", value: "1" },
-          { label: "Nightlight Dim", value: "2" },
-        ].map(({ label, value }) => (
-          <Button
-            key={value}
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand("setNightLightMode", value)}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            {t(label)}
-          </Button>
-        ))}
-      </Box>
-      <Box sx={sliderContainerSx}>
-        <Typography variant="caption" color="text.secondary">
-          {t("Wind speed (1-100)")}
-        </Typography>
-        <Slider
-          size="small"
-          value={fanSpeed}
-          min={1}
-          max={100}
-          step={1}
-          onChange={(_, value) =>
-            setDraft((current) => ({ ...current, fanSpeed: value as number }))
-          }
-          onChangeCommitted={(_, value) =>
-            sendCommand("setWindSpeed", clamp(value as number, 1, 100))
-          }
-          valueLabelDisplay="auto"
-          aria-label={t("Fan speed")}
-          disabled={controlsDisabled}
-        />
-      </Box>
+          />
+        </Box>
+      )}
     </>
   );
 };
