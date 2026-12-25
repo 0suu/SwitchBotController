@@ -123,6 +123,9 @@ describe("device definitions", () => {
   it.each([
     ["Curtain 3", "Curtain3"], ["Curtain 4", "Curtain4"],
     ["Lock", "Smart Lock"], ["Lock Pro", "Smart Lock Pro"], ["Lock Ultra", "Smart Lock Ultra"],
+    ["WoLockLite", "Lock Lite"], ["WoKeypad", "Keypad"], ["WoKeypadTouch", "Keypad Touch"],
+    ["WoHub2", "Hub 2"], ["WoHub3", "Hub 3"], ["Universal Remote", "remote with screen"],
+    ["RGBIC Wire Neon Rope Light", "RGBIC Neon Wire Rope Light"],
     ["WoLockProWifi", "Smart Lock Pro Wifi"], ["WoPlugJP", "Plug Mini (JP)"],
     ["Evaporative Humidifier", "Humidifier2"], ["Evaporative Humidifier (Auto-refill)", "Humidifier2"],
     ["Smart Radiato Thermostat", "Smart Radiator Thermostat"],
@@ -170,7 +173,7 @@ describe("device definitions", () => {
   it("does not classify a longer unknown model by substring", () => {
     expect(findDeviceDefinition("Robot Vacuum Cleaner S100")).toBeUndefined();
     expect(findDeviceDefinition("Hub 40")).toBeUndefined();
-    for (const name of ["Lockbox", "Smart Fan Plus", "Plug Mini (XX)", "S200", "Meter Pro XL", "RGBIC Rope Max"]) {
+    for (const name of ["Robot Vacuum Cleaner", "Lockbox", "Smart Fan Plus", "Plug Mini (XX)", "S200", "Meter Pro XL", "RGBIC Rope Max"]) {
       expect(findDeviceDefinition(name)).toBeUndefined();
       expect(supportsDeviceStatus(name)).toBe(false);
       expect(shouldHideDevice(name)).toBe(false);

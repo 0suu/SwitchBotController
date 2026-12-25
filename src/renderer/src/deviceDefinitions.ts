@@ -397,7 +397,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockLite",
-    matchers: officialDeviceTypes.lockLite,
+    matchers: [...officialDeviceTypes.lockLite, "WoLockLite"],
     supportsStatus: true,
     controlFamily: "lock",
     commands: [
@@ -1274,7 +1274,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "hub2",
     icon: "hub",
-    matchers: officialDeviceTypes.hub2,
+    matchers: [...officialDeviceTypes.hub2, "WoHub2"],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
@@ -1285,7 +1285,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "hub3",
     icon: "hub",
-    matchers: officialDeviceTypes.hub3,
+    matchers: [...officialDeviceTypes.hub3, "WoHub3"],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
@@ -1310,13 +1310,13 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "keypad",
-    matchers: officialDeviceTypes.keypad,
+    matchers: [...officialDeviceTypes.keypad, "WoKeypad"],
     supportsStatus: true,
     commands: keyManagementCommands,
   },
   {
     key: "keypadWithBattery",
-    matchers: officialDeviceTypes.keypadWithBattery,
+    matchers: [...officialDeviceTypes.keypadWithBattery, "WoKeypadTouch"],
     supportsStatus: true,
     commands: keyManagementCommands,
     statusFields: [
@@ -1437,7 +1437,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbNeonWireRope",
     icon: "light",
-    matchers: [officialDeviceTypes.rgbNeonRope[1]],
+    matchers: [officialDeviceTypes.rgbNeonRope[1], "RGBIC Wire Neon Rope Light"],
     supportsStatus: true,
     commands: [
       ...powerCommands,
@@ -1604,7 +1604,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "universalRemote",
-    matchers: officialDeviceTypes.universalRemote,
+    matchers: [...officialDeviceTypes.universalRemote, "Universal Remote"],
     supportsStatus: true,
     statusFields: [
       { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
