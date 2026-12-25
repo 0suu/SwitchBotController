@@ -179,16 +179,16 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
   return (
     <Container maxWidth="md" sx={{ mt: 2 }}>
-      <Box sx={{ display: "flex", alignItems: "center", mb: 4 }}>
-        <IconButton onClick={onBack} sx={{ mr: 2 }}>
+      <Box sx={{ display: "flex", alignItems: "center", mb: 4, flexWrap: "wrap", rowGap: 2 }}>
+        <IconButton aria-label={t("Back to List")} onClick={onBack} sx={{ mr: 2 }}>
           <ArrowBackIcon />
         </IconButton>
-        <Box sx={{ flexGrow: 1 }}>
+        <Box sx={{ flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" }}>
           <Typography variant="h4" fontWeight="bold">
             {deviceName}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            ID: {deviceId} | Type: {deviceDetails?.deviceType || "N/A"}
+            ID {deviceId} · {t("Type")} {deviceDetails?.deviceType || t("Unknown device type")}
           </Typography>
         </Box>
         <Button
@@ -283,18 +283,18 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
             const field = fields.find(item => item.key === key);
             const formatted = field?.formatter ? field.formatter(value, status) : value;
             return (
-            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
-              <Card variant="outlined" sx={{ height: "100%", borderRadius: 3 }}>
-                <CardContent>
-                  <Typography variant="caption" color="text.secondary" textTransform="uppercase" fontWeight="bold">
-                    {t(field?.label ?? key)}
-                  </Typography>
-                  <Typography variant="h6" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
-                    {typeof formatted === "object" ? JSON.stringify(formatted) : t(String(formatted ?? "—"))}
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
+                <Card variant="outlined" sx={{ height: "100%", borderRadius: 3 }}>
+                  <CardContent>
+                    <Typography variant="caption" color="text.secondary" textTransform="uppercase" fontWeight="bold">
+                      {t(field?.label ?? key)}
+                    </Typography>
+                    <Typography variant="h6" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+                      {typeof formatted === "object" ? JSON.stringify(formatted) : t(String(formatted ?? "—"))}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
             );
           })}
         </Grid>

@@ -171,7 +171,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
       return (
         <Stack spacing={0.5} sx={{ width: "100%", maxWidth: maxControlWidth }}>
           <Typography variant="caption" color="text.secondary">
-            {cmd.label} value
+            {t(cmd.label)} · {spec.displayFormatter?.(Number(value)) ?? String(value) + (spec.unit ?? "")}
           </Typography>
           <Slider
             size="small"
@@ -187,22 +187,20 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
               setValidationErrors((prev) => ({ ...prev, [key]: "" }));
             }}
             valueLabelDisplay="auto"
-            aria-label={cmd.label}
+            aria-label={t(cmd.label)}
             disabled={controlsDisabled}
           />
         </Stack>
       );
     }
     if (spec.type === "enum") {
-      const toTypedValue = (val: any) =>
-        spec.options.length > 0 && typeof spec.options[0].value === "number"
-          ? Number(val)
-          : val;
+      const toTypedValue = (val: unknown) =>
+        spec.options.find(option => String(option.value) === String(val))?.value;
       return (
         <TextField
           select
           size="small"
-          label={cmd.label}
+          label={t(cmd.label)}
           value={value}
           onChange={(e) => {
             setDynamicParams((prev) => ({
@@ -216,7 +214,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
         >
           {spec.options.map((opt) => (
             <MenuItem key={String(opt.value)} value={opt.value}>
-              {opt.label}
+              {t(opt.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -225,7 +223,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
     if (spec.type === "text") {
       return (
         <TextField
-          label={cmd.label}
+          label={t(cmd.label)}
           size="small"
           value={value}
           error={Boolean(validationError)}
@@ -234,8 +232,8 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
             setValidationErrors((prev) => ({ ...prev, [key]: "" }));
           }}
           autoComplete={isSensitiveCommand(cmd) ? "off" : undefined}
-          placeholder={spec.placeholder}
-          helperText={validationError || spec.helperText}
+          placeholder={spec.placeholder && t(spec.placeholder)}
+          helperText={validationError || (spec.helperText && t(spec.helperText))}
           required={spec.required}
           fullWidth
           multiline={spec.multiline}
@@ -250,7 +248,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
 
   return (
     <Stack spacing={dense ? 0.6 : 1.2}>
-      <SectionLabel label="Controls" dense={dense} />
+      <SectionLabel label={t("Controls")} dense={dense} />
       <Stack spacing={dense ? 0.5 : 1}>
         {cmds.map((cmd) => (
           <Box
@@ -283,7 +281,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
                 );
               }}
             >
-              {cmd.label}
+              {t(cmd.label)}
             </Button>
           </Box>
         ))}

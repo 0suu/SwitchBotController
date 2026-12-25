@@ -86,13 +86,13 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
     mode: EvaporativeModeKey;
   }> = [
     { label: t("Auto"), mode: "auto" },
-    { label: "Humidity", mode: "humidity" },
-    { label: "Sleep", mode: "sleep" },
-    { label: "Dry", mode: "dry" },
-    { label: "Level 4", mode: "level4" },
-    { label: "Level 3", mode: "level3" },
-    { label: "Level 2", mode: "level2" },
-    { label: "Level 1", mode: "level1" },
+    { label: t("Humidity"), mode: "humidity" },
+    { label: t("Sleep"), mode: "sleep" },
+    { label: t("Dry"), mode: "dry" },
+    { label: t("Level 4"), mode: "level4" },
+    { label: t("Level 3"), mode: "level3" },
+    { label: t("Level 2"), mode: "level2" },
+    { label: t("Level 1"), mode: "level1" },
   ];
 
   const standardHumidifierModes: Array<{
@@ -113,7 +113,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Humidifier" dense={dense} />
+      <SectionLabel label={t("Humidifier")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -182,7 +182,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
             }}
           >
             <Typography variant="caption" color="text.secondary">
-              Atomization efficiency (0-100)
+              {t("Atomization efficiency (0-100)")}
             </Typography>
             <Slider
               size="small"
@@ -200,7 +200,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
                 sendCommand(COMMAND_SET_MODE, clamp(value as number, 0, 100))
               }
               valueLabelDisplay="auto"
-              aria-label="Atomization efficiency"
+              aria-label={t("Atomization efficiency")}
               disabled={controlsDisabled}
             />
           </Box>
@@ -215,7 +215,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            Child Lock On
+            {t("Child Lock On")}
           </Button>
           <Button
             size="small"
@@ -224,7 +224,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            Child Lock Off
+            {t("Child Lock Off")}
           </Button>
         </Box>
       )}
@@ -234,7 +234,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
           sx={{ maxWidth: Math.min(humidifierModeGridMaxWidth, 320) }}
         >
           <Typography variant="caption" color="text.secondary">
-            Target humidity (%)
+            {t("Target humidity (%)")}
           </Typography>
           <Slider
             size="small"
@@ -249,7 +249,7 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
               }))
             }
             valueLabelDisplay="auto"
-            aria-label="Target humidity"
+            aria-label={t("Target humidity")}
             disabled={controlsDisabled}
           />
         </Stack>

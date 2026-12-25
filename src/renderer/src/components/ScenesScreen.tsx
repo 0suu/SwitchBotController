@@ -404,7 +404,7 @@ export const ScenesScreen: React.FC = () => {
                                 px: 1,
                               }}
                             >
-                              Error
+                              {t(sceneError)}
                             </Typography>
                           )}
                         </Button>

@@ -34,7 +34,7 @@ export const FanControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Fan" dense={dense} />
+      <SectionLabel label={t("Fan")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -66,7 +66,7 @@ export const FanControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            {mode.charAt(0).toUpperCase() + mode.slice(1)}
+            {t(mode.charAt(0).toUpperCase() + mode.slice(1))}
           </Button>
         ))}
       </Box>
@@ -84,13 +84,13 @@ export const FanControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            {label}
+            {t(label)}
           </Button>
         ))}
       </Box>
       <Box sx={sliderContainerSx}>
         <Typography variant="caption" color="text.secondary">
-          Wind speed (1-100)
+          {t("Wind speed (1-100)")}
         </Typography>
         <Slider
           size="small"
@@ -105,7 +105,7 @@ export const FanControls: React.FC<DeviceControlProps> = ({
             sendCommand("setWindSpeed", clamp(value as number, 1, 100))
           }
           valueLabelDisplay="auto"
-          aria-label="Fan speed"
+          aria-label={t("Fan speed")}
           disabled={controlsDisabled}
         />
       </Box>

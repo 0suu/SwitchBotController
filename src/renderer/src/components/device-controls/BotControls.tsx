@@ -50,7 +50,7 @@ export const BotControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Bot" dense={dense} />
+      <SectionLabel label={t("Bot")} dense={dense} />
       {botModeType !== "unknown" && (
         <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: dense ? 0.5 : 1 }}>
           <Chip label={`${t("Mode")}: ${botModeLabelMap[botModeType]}`} size="small" variant="outlined" />
@@ -65,7 +65,7 @@ export const BotControls: React.FC<DeviceControlProps> = ({
             disabled={controlsDisabled}
             fullWidth
           >
-            Press
+            {t("Press")}
           </Button>
         </Box>
       ) : (
@@ -78,7 +78,7 @@ export const BotControls: React.FC<DeviceControlProps> = ({
               disabled={controlsDisabled}
               fullWidth
             >
-              Turn On
+              {t("Turn On")}
             </Button>
           )}
           {botShowsOnOff && (
@@ -90,7 +90,7 @@ export const BotControls: React.FC<DeviceControlProps> = ({
               disabled={controlsDisabled}
               fullWidth
             >
-              Turn Off
+              {t("Turn Off")}
             </Button>
           )}
           {botShowsPress && (
@@ -101,7 +101,7 @@ export const BotControls: React.FC<DeviceControlProps> = ({
               disabled={controlsDisabled}
               fullWidth
             >
-              Press
+              {t("Press")}
             </Button>
           )}
         </Box>

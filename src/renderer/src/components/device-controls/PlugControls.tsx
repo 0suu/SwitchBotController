@@ -30,7 +30,7 @@ export const PlugControls: React.FC<DeviceControlProps> = ({
 
   return (
     <>
-      <SectionLabel label="Plug" dense={dense} />
+      <SectionLabel label={t("Plug")} dense={dense} />
       <Box sx={buttonGridSx}>
         <Button
           size="small"
