@@ -22,9 +22,7 @@ import {
   selectDeviceByIdFromList,
   selectDeviceStatusById,
   selectDeviceStatusMetadataById,
-  setSelectedDeviceId,
   clearDeviceCommandError,
-  setSelectedDeviceError,
 } from "../store/slices/deviceSlice";
 import { selectIsTokenValidated } from "../store/slices/settingsSlice";
 import { DeviceControls, getConfirmCommandStorageKey } from "./DeviceControls";
@@ -66,18 +64,14 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
     : true;
 
   useEffect(() => {
-    dispatch(setSelectedDeviceId(deviceId));
     if (deviceId && isTokenValid && canFetchStatus) {
       dispatch(fetchDeviceStatus(deviceId));
       dispatch(clearDeviceCommandError(deviceId));
-    } else if (!isTokenValid && deviceId) {
-      dispatch(setSelectedDeviceError({ deviceId, error: t("API Credentials not validated.") }));
     }
     return () => {
-      dispatch(setSelectedDeviceId(null));
       if (deviceId) dispatch(clearDeviceCommandError(deviceId));
     };
-  }, [dispatch, deviceId, isTokenValid, canFetchStatus, t]);
+  }, [dispatch, deviceId, isTokenValid, canFetchStatus]);
 
   useEffect(() => {
     let isActive = true;
