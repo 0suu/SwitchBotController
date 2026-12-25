@@ -65,7 +65,7 @@ const sampleStatusValue = (key: string) => {
 
 const buildMockDeviceAndStatus = () => {
   const entries = deviceDefinitions
-    .filter((def) => !def.hide)
+    .filter((def) => !def.hide && !def.legacyOnly)
     .map(def => {
       const deviceType = def.matchers[0] ?? def.key;
       const device: AnyDevice = {

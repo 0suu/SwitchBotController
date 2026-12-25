@@ -39,6 +39,21 @@ it("shows every device and keeps the full order when reordering from filtered re
   expect(store.getState().devices.deviceOrder).toEqual(deviceList.map(d => d.deviceId));
 });
 
+it("only hides known physical models, including when a remote has the same name", () => {
+  const store = makeStore();
+  store.dispatch(sessionChanged({
+    deviceList: [
+      { ...deviceList[0], deviceType: "Pan Tilt Cam" },
+      { ...deviceList[1], deviceType: "Pan Tilt Cam XL" },
+    ],
+    infraredRemoteList: [{ deviceId: "ir", deviceName: "My remote", remoteType: "Pan Tilt Cam", hubDeviceId: "hub" }],
+  }));
+  render(<Provider store={store}><DeviceListScreen onDeviceSelect={jest.fn()} /></Provider>);
+  expect(screen.queryByText("Room 0")).toBeNull();
+  expect(screen.getByText("Room 1")).toBeInTheDocument();
+  expect(screen.getByText("My remote")).toBeInTheDocument();
+});
+
 it("translates color input errors and sends the API RGB parameter only for a valid color", async () => {
   const store = makeStore();
   store.dispatch(setLanguage("ja"));

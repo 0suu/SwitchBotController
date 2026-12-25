@@ -145,3 +145,21 @@
 | Universal Remote | remote with screen | — | version, battery, chargingStatus | 状態 |
 | Wallet Finder Card | — | — | — | 非表示 |
 
+## 旧表記の扱い
+
+一覧の `deviceType` は前後の空白と英字の大小を無視して、登録名と完全一致する場合に認識します。[旧版の判定](https://github.com/0suu/SwitchBotController/blob/c9e0378/src/renderer/src/deviceDefinitions.ts)で使っていた短縮名、製品名、[公式CLI](https://github.com/OpenWonderLabs/switchbot-openapi-cli)の表記を含みます。例えば `S20` は認識し、`S200` は未知の機種として表示します。
+
+| 旧表記の例 | アプリでの扱い |
+|---|---|
+| Curtain 3、Lock Ultra、Water Leak Detector | Curtain3、Smart Lock Ultra、Water Detector と同じ定義 |
+| Meter Plus、Meter Pro CO2、Outdoor Meter | MeterPlus、MeterPro(CO2)、WoIOSensor と同じ定義。CO₂ は対応機種だけに表示 |
+| Evaporative Humidifier、Smart Radiato Thermostat | Humidifier2、Smart Radiator Thermostat と同じ定義 |
+| K10+ Pro Combo、S20、K11+ | それぞれのロボット掃除機の操作とパラメータを使用 |
+| WoCeiling、WoCeilingPro | [公式のWebhook例](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/lighting/ceiling-light.md)にもある別名。Webhook の受信処理はありません |
+| Plug Mini | 地域を推測せず、共通の電源操作と、応答に含まれる電源・スイッチの値を使用 |
+| Smart Fan | [旧型の仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/README-v1.0.md)に合わせて電源と `setAllStatus` を使用。接続先は v1.1 のままで、旧型実機での動作は未確認 |
+| Fan | 物理機器は従来のファン操作。赤外線リモコンは `remoteType` の操作を使用し、状態取得から除外 |
+| Pan Tilt Cam | Pan/Tilt Cam と同じく物理機器は非表示 |
+
+全表記は[機種定義の `matchers`](src/renderer/src/deviceDefinitions.ts)で確認できます。保存済みの並び順や確認設定は引き続き機器 ID を使うため、移行操作は不要です。
+

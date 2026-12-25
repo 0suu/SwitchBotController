@@ -23,6 +23,24 @@ describe("DynamicControls", () => {
     (window.electronStore.set as jest.Mock).mockReset().mockResolvedValue({ success: true });
   });
 
+  it("sends the original Smart Fan format without offering circulator commands", async () => {
+    const sendCommand = jest.fn();
+    await act(async () => {
+      render(<DynamicControls device={device("Smart Fan")} sendCommand={sendCommand} controlsDisabled={false} />);
+    });
+    const input = screen.getByRole("textbox", { name: /Set fan status/ });
+    const apply = screen.getByRole("button", { name: "Set fan status" });
+    expect(screen.queryByText("Wind Mode")).toBeNull();
+    for (const invalid of ["on,1,5,60", "off,2,4,121", "on,3,1,0"]) {
+      fireEvent.change(input, { target: { value: invalid } });
+      fireEvent.click(apply);
+    }
+    expect(sendCommand).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "on,2,4,120" } });
+    fireEvent.click(apply);
+    expect(sendCommand).toHaveBeenCalledWith("setAllStatus", "on,2,4,120", "command", false);
+  });
+
   it("uses the fixed channel parameter for every Relay Switch 2PM command", async () => {
     expect(findDeviceDefinition("Relay Switch 2PM")?.commands).toHaveLength(8);
     const sendCommand = jest.fn();

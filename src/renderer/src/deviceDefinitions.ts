@@ -73,6 +73,8 @@ export interface DeviceDefinition {
   key: string;
   /** Exact SwitchBot API deviceType names and documented legacy aliases. */
   matchers: readonly string[];
+  /** Compatibility profiles without a current model to show in the demo. */
+  legacyOnly?: boolean;
   supportsStatus?: boolean;
   supportsEnvironmentStatus?: boolean;
   requiresOnOffConfirmation?: boolean;
@@ -102,7 +104,6 @@ export const officialDeviceTypes = {
   plugMiniIt: ["Plug Mini (IT)"],
   plugMiniJp: ["Plug Mini (JP)"],
   plugMiniUs: ["Plug Mini (US)"],
-  plugMini: ["Plug Mini (EU)", "Plug Mini (IT)", "Plug Mini (JP)", "Plug Mini (US)"],
   relaySwitchSingle: ["Relay Switch 1"],
   relaySwitchSinglePm: ["Relay Switch 1PM"],
   relaySwitchDual: ["Relay Switch 2PM"],
@@ -178,9 +179,13 @@ const tempHumidityFields: DeviceStatusField[] = [
   },
 ];
 
-const powerCommands: DeviceCommandDefinition[] = [
+const onOffCommands: DeviceCommandDefinition[] = [
   { label: "Turn On", command: COMMAND_TURN_ON },
   { label: "Turn Off", command: COMMAND_TURN_OFF },
+];
+
+const powerCommands: DeviceCommandDefinition[] = [
+  ...onOffCommands,
   { label: "Toggle", command: COMMAND_TOGGLE },
 ];
 
@@ -240,7 +245,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "curtain",
-    matchers: officialDeviceTypes.curtain,
+    matchers: [...officialDeviceTypes.curtain, "Curtain 3", "Curtain 4", "WoCurtain", "WoCurtain3", "WoCurtain4"],
     supportsStatus: true,
     controlFamily: "curtain",
     commands: [
@@ -318,7 +323,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lock",
-    matchers: officialDeviceTypes.lock,
+    matchers: [...officialDeviceTypes.lock, "Lock", "Lock Pro", "WoLock", "WoLockPro"],
     supportsStatus: true,
     controlFamily: "lock",
     commands: [
@@ -335,7 +340,10 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockMatter",
-    matchers: officialDeviceTypes.lockMatter,
+    matchers: [
+      ...officialDeviceTypes.lockMatter,
+      "Lock Pro Matter Enabled", "WoLock Pro Matter Enabled", "WoLockProWifi",
+    ],
     supportsStatus: true,
     controlFamily: "lock",
     commands: [
@@ -354,7 +362,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockUltra",
-    matchers: officialDeviceTypes.lockUltra,
+    matchers: [...officialDeviceTypes.lockUltra, "Lock Ultra"],
     supportsStatus: true,
     controlFamily: "lock",
     commands: [
@@ -372,7 +380,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockUltraMax",
-    matchers: officialDeviceTypes.lockUltraMax,
+    matchers: [...officialDeviceTypes.lockUltraMax, "Lock Ultra Max"],
     supportsStatus: true,
     controlFamily: "lock",
     commands: [
@@ -428,10 +436,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
-    commands: [
-      { label: "Turn On", command: COMMAND_TURN_ON },
-      { label: "Turn Off", command: COMMAND_TURN_OFF },
-    ],
+    commands: onOffCommands,
     statusFields: [{ key: "power", label: "Power" }],
   },
   {
@@ -452,9 +457,22 @@ const definitions: DeviceDefinition[] = [
     ],
   },
   {
+    key: "plugMini",
+    legacyOnly: true,
+    icon: "plug",
+    matchers: ["Plug Mini"],
+    supportsStatus: true,
+    supportsEnvironmentStatus: true,
+    requiresOnOffConfirmation: true,
+    controlFamily: "plug",
+    commands: powerCommands,
+    // Without the region, power may be a switch state or a numeric reading.
+    statusFields: [{ key: "power", label: "Power" }, { key: "switchStatus", label: "Switch" }],
+  },
+  {
     key: "plugMiniEu",
     icon: "plug",
-    matchers: officialDeviceTypes.plugMiniEu,
+    matchers: [...officialDeviceTypes.plugMiniEu, "WoPlugEU"],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
@@ -489,7 +507,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "plugMiniJp",
     icon: "plug",
-    matchers: officialDeviceTypes.plugMiniJp,
+    matchers: [...officialDeviceTypes.plugMiniJp, "WoPlugJP"],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
@@ -506,7 +524,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "plugMiniUs",
     icon: "plug",
-    matchers: officialDeviceTypes.plugMiniUs,
+    matchers: [...officialDeviceTypes.plugMiniUs, "WoPlugUS"],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     requiresOnOffConfirmation: true,
@@ -675,7 +693,10 @@ const definitions: DeviceDefinition[] = [
   {
     key: "evaporativeHumidifier",
     icon: "climate",
-    matchers: officialDeviceTypes.evaporativeHumidifier,
+    matchers: [
+      ...officialDeviceTypes.evaporativeHumidifier,
+      "Evaporative Humidifier", "Evaporative Humidifier (Auto-refill)",
+    ],
     supportsStatus: true,
     controlFamily: "evaporativeHumidifier",
     commands: [
@@ -756,7 +777,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "smartRadiator",
     icon: "climate",
-    matchers: officialDeviceTypes.smartRadiator,
+    matchers: [...officialDeviceTypes.smartRadiator, "Smart Radiato Thermostat"],
     supportsStatus: true,
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
@@ -785,9 +806,37 @@ const definitions: DeviceDefinition[] = [
     ],
   },
   {
+    key: "smartFan",
+    legacyOnly: true,
+    icon: "climate",
+    matchers: ["Smart Fan"],
+    supportsStatus: true,
+    // The original Smart Fan uses one comma-separated command, unlike circulator fans.
+    commands: [
+      ...onOffCommands,
+      {
+        label: "Set fan status",
+        command: "setAllStatus",
+        parameter: {
+          type: "text", required: true, placeholder: "on,1,1,60",
+          helperText: "Power (on/off), mode (1-2), speed (1-4), swing (0-120)",
+          validate: value => /^(on|off),[12],[1-4],(\d{1,2}|1[01]\d|120)$/.test(value),
+        },
+      },
+    ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "mode", label: "Mode" },
+      { key: "speed", label: "Speed" },
+      { key: "shaking", label: "Osc" },
+      { key: "shakeCenter", label: "Swing center", detailOnly: true },
+      { key: "shakeRange", label: "Swing range", detailOnly: true },
+    ],
+  },
+  {
     key: "fan",
     icon: "climate",
-    matchers: officialDeviceTypes.fan,
+    matchers: [...officialDeviceTypes.fan, "Fan", "Standing Circulator Fan", "WoFan2"],
     supportsStatus: true,
     controlFamily: "fan",
     commands: [
@@ -845,7 +894,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumBasic",
-    matchers: officialDeviceTypes.vacuumBasic,
+    matchers: [...officialDeviceTypes.vacuumBasic, "Mini Robot Vacuum K10+", "Mini Robot Vacuum K10+ Pro"],
     supportsStatus: true,
     controlFamily: "vacuumBasic",
     commands: [
@@ -866,7 +915,11 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumAdvancedK20",
-    matchers: officialDeviceTypes.vacuumAdvancedK20,
+    matchers: [
+      ...officialDeviceTypes.vacuumAdvancedK20,
+      "Multitasking Household Robot", "Multitasking Household Robot K20+ Pro",
+      "Robot Vacuum Cleaner K20+ Pro",
+    ],
     supportsStatus: true,
     commands: [
       {
@@ -902,7 +955,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumAdvancedK10Combo",
-    matchers: officialDeviceTypes.vacuumAdvancedK10Combo,
+    matchers: [...officialDeviceTypes.vacuumAdvancedK10Combo, "K10+ Pro Combo"],
     supportsStatus: true,
     commands: [
       {
@@ -938,7 +991,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumS10S20",
-    matchers: officialDeviceTypes.vacuumS10S20,
+    matchers: [...officialDeviceTypes.vacuumS10S20, "Floor Cleaning Robot S10", "Floor Cleaning Robot S20", "S20"],
     supportsStatus: true,
     commands: [
       {
@@ -989,7 +1042,11 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumK11",
-    matchers: officialDeviceTypes.vacuumK11,
+    matchers: [
+      ...officialDeviceTypes.vacuumK11,
+      "K11+", "K11+ Pro", "Robot Vacuum K11+", "Robot Vacuum K11+ Pro",
+      "Robot Vacuum Cleaner K11 Plus", "Robot Vacuum Cleaner K11+ Pro",
+    ],
     supportsStatus: true,
     commands: [
       {
@@ -1027,7 +1084,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "ceilingLight",
     icon: "light",
-    matchers: officialDeviceTypes.ceilingLight,
+    matchers: [...officialDeviceTypes.ceilingLight, "WoCeiling", "WoCeilingPro"],
     supportsStatus: true,
     controlFamily: "ceilingLight",
     commands: [
@@ -1092,7 +1149,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbicwwFloorLamp",
     icon: "light",
-    matchers: officialDeviceTypes.rgbicwwFloorLamp,
+    matchers: [...officialDeviceTypes.rgbicwwFloorLamp, "RGBICWW Floor Light"],
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
@@ -1113,7 +1170,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "stripLight",
     icon: "light",
-    matchers: officialDeviceTypes.stripLight,
+    matchers: [...officialDeviceTypes.stripLight, "LED Strip Light"],
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
@@ -1143,7 +1200,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "colorBulb",
     icon: "light",
-    matchers: officialDeviceTypes.colorBulb,
+    matchers: [...officialDeviceTypes.colorBulb, "Bulb", "WoBulb"],
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
@@ -1170,7 +1227,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "waterLeak",
     icon: "sensors",
-    matchers: officialDeviceTypes.waterLeak,
+    matchers: [...officialDeviceTypes.waterLeak, "Water Leak Detector"],
     supportsStatus: true,
     statusFields: [
       {
@@ -1187,7 +1244,11 @@ const definitions: DeviceDefinition[] = [
   {
     key: "meter",
     icon: "sensors",
-    matchers: officialDeviceTypes.meter,
+    matchers: [
+      ...officialDeviceTypes.meter,
+      "Meter Plus", "Meter Plus (JP)", "Meter Plus (US)", "Meter Pro", "Outdoor Meter", "WoMeter",
+      "WoMeterPlus",
+    ],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
@@ -1198,7 +1259,10 @@ const definitions: DeviceDefinition[] = [
   {
     key: "meterCo2",
     icon: "sensors",
-    matchers: officialDeviceTypes.meterCo2,
+    matchers: [
+      ...officialDeviceTypes.meterCo2,
+      "Meter Pro CO2", "Meter Pro (CO2)", "Meter Pro(CO2)", "Meter Pro CO2 Monitor",
+    ],
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
@@ -1262,7 +1326,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "stripLight3",
     icon: "light",
-    matchers: officialDeviceTypes.stripLight3,
+    matchers: [...officialDeviceTypes.stripLight3, "LED Strip Light 3"],
     supportsStatus: true,
     controlFamily: "lighting",
     commands: [
@@ -1293,7 +1357,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumS30",
-    matchers: officialDeviceTypes.vacuumS30,
+    matchers: [...officialDeviceTypes.vacuumS30, "Floor Cleaning Robot S30"],
     supportsStatus: true,
     commands: [
       {
@@ -1355,7 +1419,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbNeonRope",
     icon: "light",
-    matchers: [officialDeviceTypes.rgbNeonRope[0]],
+    matchers: [officialDeviceTypes.rgbNeonRope[0], "RGBIC Rope"],
     supportsStatus: true,
     commands: [
       ...powerCommands,
@@ -1392,7 +1456,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbicwwStripLight",
     icon: "light",
-    matchers: officialDeviceTypes.rgbicwwStripLight,
+    matchers: [...officialDeviceTypes.rgbicwwStripLight, "RGBICWW Strip"],
     supportsStatus: true,
     commands: [
       ...powerCommands,
@@ -1579,7 +1643,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "cameraNoStatus",
-    matchers: officialDeviceTypes.cameraNoStatus,
+    matchers: [...officialDeviceTypes.cameraNoStatus, "Pan Tilt Cam"],
     supportsStatus: false,
     hide: true,
   },
