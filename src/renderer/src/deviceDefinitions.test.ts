@@ -222,3 +222,13 @@ it("uses separate remote controls for DVD, Speaker and custom remote types", () 
   expect(findRemoteDefinition("Others")?.power).toBe(false);
   expect(findRemoteDefinition(" IPTV/Streamer ")?.extra).toBe("channel");
 });
+
+it("does not merge independent buttons that call the same API command", () => {
+  for (const definition of deviceDefinitions) {
+    const ids = (definition.commands ?? []).map(command => command.id ?? command.command);
+    expect(new Set(ids).size).toBe(ids.length);
+  }
+  expect(findDeviceDefinition("Standing Fan")?.commands?.filter(command => command.command === "setOscillation")
+    .map(command => command.fixedParameter)).toEqual(["on", "off"]);
+  expect(findDeviceDefinition("RGBICWW Ceiling Light")?.commands?.map(c => c.command)).toContain("turnOff");
+});

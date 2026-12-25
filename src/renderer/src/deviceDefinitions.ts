@@ -769,6 +769,12 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     controlFamily: "fan",
     commands: [
+      { label: "Horizontal Oscillation On", command: "setOscillation", id: "oscillation:on", fixedParameter: "on", supplemental: true },
+      { label: "Horizontal Oscillation Off", command: "setOscillation", id: "oscillation:off", fixedParameter: "off", supplemental: true },
+      { label: "Vertical Oscillation On", command: "setVerticalOscillation", id: "vertical:on", fixedParameter: "on", supplemental: true },
+      { label: "Vertical Oscillation Off", command: "setVerticalOscillation", id: "vertical:off", fixedParameter: "off", supplemental: true },
+      { label: "Off timer", command: "closeDelay", supplemental: true,
+        parameter: { type: "range", min: 1, max: 36000, step: 1, defaultValue: 3600 } },
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       {
@@ -1439,6 +1445,8 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     commands: [
       { label: "Turn On", command: COMMAND_TURN_ON },
+      { label: "Turn Off", command: COMMAND_TURN_OFF },
+      { label: "Toggle", command: COMMAND_TOGGLE },
       { label: "Turn On Main Light", command: "turnOnMainLight" },
       { label: "Turn Off Main Light", command: "turnOffMainLight" },
       { label: "Turn On Color Light", command: "turnOnColorLight" },
