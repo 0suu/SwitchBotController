@@ -78,6 +78,7 @@ npm test           # Run unit tests
 npm run typecheck
 npm run test:coverage
 npm run build && npm run test:desktop  # Offline startup check with a temporary profile
+npm run build:web && npm run test:web  # Check the built demo with external requests blocked
 ```
 
 ### 4. Build & packaging
@@ -92,6 +93,10 @@ On macOS / Linux builds, make sure the following assets exist (replace with your
 Electron Builder uses the configuration defined in `package.json` (`build` field) for app ID, product name, and targets.
 
 Dependency licenses are generated via `npm run build:licenses` (automatically executed inside `npm run build`) into `build/licenses/THIRD_PARTY_LICENSES.txt`, and Electron Builder bundles that file together with the root `LICENSE` in the installers. Re-run the script after dependency changes to refresh the list.
+
+### Web demo
+
+The Web build uses local devices from the shared model definitions. Try searching for a light, a blind or a relay and sending a command. Unimplemented commands display an error. Reloading resets simulated devices, while settings persist in browser storage. The demo requires no credentials and makes no SwitchBot API calls.
 
 ### Desktop updates
 

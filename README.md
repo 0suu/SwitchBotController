@@ -77,6 +77,7 @@ npm test            # 単体テスト
 npm run typecheck
 npm run test:coverage
 npm run build && npm run test:desktop  # 一時プロファイルでのオフライン起動試験
+npm run build:web && npm run test:web  # Webデモの操作・言語復元・外部通信を確認
 ```
 
 ### 4. ビルド & パッケージング
@@ -101,7 +102,8 @@ Windowsではダウンロード完了後に再起動を案内します。現在�
   - **Output directory**: `dist`
   - **Preview 環境変数**: `VITE_APP_MODE=mock`（プレビュー環境のみで指定）
 - `public/_redirects` に SPA 向けのフォールバック (`/*    /index.html   200`) を配置しています。React Router 等での直リンクアクセスが 200 で配信されます。
-- モックモードでは SwitchBot API へのリクエストを行わず、ダミーデータで画面を動作させます（トークン/シークレットはブラウザへ露出しません）。
+- デモには共通の機種定義からサンプルを作成します。検索、照明、リレー、ブラインドなどの操作を試せます。未再現の操作はエラーを表示します。機器の状態は再読み込みで初期化され、言語やテーマなどの設定はブラウザに保存されます。
+- 認証情報の入力は不要です。SwitchBot API には接続しません。
 
 任意のブランチを Cloudflare Pages へ手動デプロイする場合は、GitHub Actions の `Deploy Cloudflare Pages` workflow を実行します。
 事前に GitHub リポジトリ Secrets として `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を設定してください。

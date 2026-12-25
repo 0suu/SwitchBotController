@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 const target = process.env.BUILD_TARGET === "web" ? "web" : "electron";
 const isWebBuild = target === "web";
-const appMode = process.env.VITE_APP_MODE ?? "";
+const appMode = isWebBuild ? "mock" : process.env.VITE_APP_MODE ?? "";
 
 export default defineConfig({
   define: {
@@ -15,12 +15,14 @@ export default defineConfig({
     outDir: isWebBuild ? "../../dist" : "../../dist_renderer", // Output directory relative to vite.config.ts
     emptyOutDir: true, // Clean the output directory before building
     assetsDir: "assets", // Directory for assets
-    rollupOptions: isWebBuild
-      ? undefined
-      : {
-          output: {
-            format: "cjs" // Use CommonJS format for compatibility
-          }
-        }
-  }
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ["react", "react-dom/client", "react-redux"],
+          components: ["@mui/material", "@mui/icons-material/Thermostat"],
+          motion: ["framer-motion"],
+        },
+      },
+    },
+  },
 });
