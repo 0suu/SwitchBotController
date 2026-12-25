@@ -29,7 +29,7 @@ interface DeviceCardProps {
     onSelect: (deviceId: string) => void;
 }
 
-const getDeviceIcon = (type: string) => {
+const getDeviceIcon = (type = "") => {
     const lowerType = type.toLowerCase();
     if (lowerType.includes("meter") || lowerType.includes("hub")) return <SensorsIcon />;
     if (lowerType.includes("light") || lowerType.includes("bulb")) return <LightbulbIcon />;

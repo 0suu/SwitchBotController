@@ -51,7 +51,7 @@ export interface DeviceStatusField {
   key: string;
   label?: string;
   unit?: string;
-  formatter?: (value: any, fullStatus?: Record<string, any>) => string;
+  formatter?: (value: any, fullStatus?: Record<string, any>) => string | undefined;
 }
 
 export interface DeviceDefinition {
@@ -884,16 +884,16 @@ export const deviceDefinitions = definitions;
 export const findDeviceDefinition = (deviceType?: string) => {
   const normalized = normalizeDeviceType(deviceType);
   let best: { def: DeviceDefinition; score: number } | null = null;
-  definitions.forEach((definition) => {
-    definition.matchers.forEach((token) => {
+  for (const definition of definitions) {
+    for (const token of definition.matchers) {
       if (normalized.includes(token)) {
         const score = token.length;
         if (!best || score > best.score) {
           best = { def: definition, score };
         }
       }
-    });
-  });
+    }
+  }
   return best?.def;
 };
 
