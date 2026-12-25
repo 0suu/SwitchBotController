@@ -23,8 +23,11 @@ export function useUpdater() {
 
   const run = async (operation: () => Promise<boolean | void>) => {
     try {
-      if (await operation() === false) setState({ phase: "error" });
+      // A false result can mean the main process rejected a duplicate or stale
+      // request. Real updater failures arrive through the state event.
+      await operation();
     } catch {
+      // IPC failures have no main-process state event to update the UI.
       setState({ phase: "error" });
     }
   };
