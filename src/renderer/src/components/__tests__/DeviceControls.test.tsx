@@ -70,7 +70,7 @@ describe("DeviceControls", () => {
       },
     });
 
-  const controls = (store: ReturnType<typeof createTestStore>, device = mockDevice, confirm?: boolean) => (
+  const controls = (store: ReturnType<typeof createTestStore>, device: AnyDevice = mockDevice, confirm?: boolean) => (
     <Provider store={store}>
       <ThemeProvider theme={testTheme}>
         <DeviceControls device={device} confirmOnOffPressActions={confirm} />
@@ -149,14 +149,22 @@ describe("DeviceControls", () => {
     expect(mockSendDeviceCommand).not.toHaveBeenCalled();
   });
 
-  it("limits toggle to supported plugs and applies their confirmation preference", async () => {
+  it("keeps infrared Fan commands separate from a physical Fan", async () => {
+    const remote: AnyDevice = { ...mockDevice, deviceType: "Fan", remoteType: "Fan", isInfraredRemote: true };
+    await act(async () => { render(controls(createTestStore(), remote)); });
+    expect(screen.queryByRole("slider", { name: "Fan speed" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Swing" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: "swing" }));
+  });
+
+  it.each(["Plug Mini (JP)", "Plug Mini"])("limits toggle to supported plugs and confirms it for %s", async model => {
     const store = createTestStore();
     const renderPlug = (deviceType: string) => <Provider store={store}>
       <DeviceControls device={{ ...mockDevice, deviceType }} confirmOnOffPressActions />
     </Provider>;
     const view = render(renderPlug("Plug"));
     expect(screen.queryByRole("button", { name: "Toggle" })).toBeNull();
-    view.rerender(renderPlug("Plug Mini (JP)"));
+    view.rerender(renderPlug(model));
     fireEvent.click(screen.getByRole("button", { name: "Toggle" }));
     expect(mockSendDeviceCommand).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();

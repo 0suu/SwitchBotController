@@ -95,7 +95,9 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   }, [devices, deviceOrder]);
 
   const filteredDevices = useMemo(
-    () => orderedDevices.filter((device) => !shouldHideDevice(device.deviceType)),
+    () => orderedDevices.filter(device =>
+      ("isInfraredRemote" in device && device.isInfraredRemote) || !shouldHideDevice(device.deviceType)
+    ),
     [orderedDevices]
   );
 

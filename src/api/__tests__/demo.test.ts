@@ -41,6 +41,7 @@ it("uses an exact alias for each demo card and keeps hidden models out of the li
     const definition = findDeviceDefinition(device.deviceType);
     expect(definition).toBeDefined();
     expect(definition?.hide).not.toBe(true);
+    expect(definition?.legacyOnly).not.toBe(true);
     expect(device.deviceId).toBe("mock-" + definition?.key);
     const sample = await status(device.deviceId);
     for (const field of definition?.statusFields ?? []) {

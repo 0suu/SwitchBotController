@@ -45,8 +45,8 @@ it.each([
   }
 });
 
-it("encodes the curtain position using the model's setPosition parameter", async () => {
-  const send = await renderPanel(CurtainControls, "Curtain4");
+it.each(["Curtain4", "Curtain 3"])("encodes the position for %s", async model => {
+  const send = await renderPanel(CurtainControls, model);
   fireEvent.change(screen.getByRole("slider"), { target: { value: "25" } });
   expect(send).toHaveBeenCalledWith("setPosition", "0,ff,25");
 });
@@ -72,8 +72,8 @@ it("distinguishes atomization presets from a manual percentage", async () => {
   expect(screen.queryByRole("button", { name: "Child Lock On" })).toBeNull();
 });
 
-it("keeps the target humidity as a draft until an evaporative mode is selected", async () => {
-  const send = await renderPanel(HumidifierControls, "Humidifier2");
+it.each(["Humidifier2", "Evaporative Humidifier"])("keeps the target humidity as a draft for %s", async model => {
+  const send = await renderPanel(HumidifierControls, model);
   const target = screen.getByRole("slider", { name: "Target humidity" });
   expect(target).toHaveValue("60");
   fireEvent.change(target, { target: { value: "62" } });

@@ -11,6 +11,7 @@ import {
 } from "./deviceDefinitions";
 
 const officialApiDeviceTypes = [
+  "Bot",
   "AI Hub",
   "Hub 2",
   "Hub 3",
@@ -65,6 +66,7 @@ const officialApiDeviceTypes = [
   "Robot Vacuum Cleaner S30",
   "Robot Vacuum Cleaner K10+ Pro Combo",
   "Robot Vacuum Cleaner K20 Plus Pro",
+  "K20+ Pro",
   "K10+",
   "K10+ Pro",
   "Robot Vacuum Cleaner S1",
@@ -98,12 +100,15 @@ const officialApiDeviceTypes = [
   "Pan/Tilt Cam 2K",
   "Pan/Tilt Cam Plus 2K",
   "Pan/Tilt Cam Plus 3K",
+  "Outdoor PTC 3K",
   "Outdoor Pan/Tilt Cam 3K",
   "Solar Pan/Tilt Cam 2K",
   "Remote",
   "AI Art Frame",
   "AI Art Frame 2",
   "WeatherStation",
+  "Weather Station",
+  "Video Doorbell Add-on Monitor",
   "Kata Friends",
   "AI MindClip",
   "remote with screen",
@@ -113,6 +118,45 @@ const officialApiDeviceTypes = [
 describe("device definitions", () => {
   it.each(officialApiDeviceTypes)("recognizes the official deviceType %s exactly", (deviceType) => {
     expect(findDeviceDefinition(deviceType)).toBeDefined();
+  });
+
+  it.each([
+    ["Curtain 3", "Curtain3"], ["Curtain 4", "Curtain4"],
+    ["Lock", "Smart Lock"], ["Lock Pro", "Smart Lock Pro"], ["Lock Ultra", "Smart Lock Ultra"],
+    ["WoLockLite", "Lock Lite"], ["WoKeypad", "Keypad"], ["WoKeypadTouch", "Keypad Touch"],
+    ["WoHub2", "Hub 2"], ["WoHub3", "Hub 3"], ["Universal Remote", "remote with screen"],
+    ["RGBIC Wire Neon Rope Light", "RGBIC Neon Wire Rope Light"],
+    ["WoLockProWifi", "Smart Lock Pro Wifi"], ["WoPlugJP", "Plug Mini (JP)"],
+    ["Evaporative Humidifier", "Humidifier2"], ["Evaporative Humidifier (Auto-refill)", "Humidifier2"],
+    ["Smart Radiato Thermostat", "Smart Radiator Thermostat"],
+    ["Fan", "Circulator Fan"], ["Standing Circulator Fan", "Standing Fan"],
+    ["Multitasking Household Robot", "Robot Vacuum Cleaner K20 Plus Pro"],
+    ["K10+ Pro Combo", "Robot Vacuum Cleaner K10+ Pro Combo"],
+    ["Floor Cleaning Robot S10", "Robot Vacuum Cleaner S10"],
+    ["Floor Cleaning Robot S20", "Robot Vacuum Cleaner S20"], ["S20", "Robot Vacuum Cleaner S20"],
+    ["K11+", "Robot Vacuum Cleaner K11+"], ["Robot Vacuum Cleaner K11 Plus", "Robot Vacuum Cleaner K11+"],
+    ["WoCeiling", "Ceiling Light"], ["WoCeilingPro", "Ceiling Light Pro"],
+    ["RGBICWW Floor Light", "RGBICWW Floor Lamp"], ["RGBICWW Strip", "RGBICWW Strip Light"],
+    ["RGBIC Rope", "RGBIC Neon Rope Light"], ["LED Strip Light 3", "Strip Light 3"], ["Bulb", "Color Bulb"],
+    ["Water Leak Detector", "Water Detector"], ["Meter Plus", "MeterPlus"], ["Meter Pro", "MeterPro"],
+    ["Meter Pro CO2", "MeterPro(CO2)"], ["Meter Pro (CO2)", "MeterPro(CO2)"],
+    ["Outdoor Meter", "WoIOSensor"], ["Pan Tilt Cam", "Pan/Tilt Cam"],
+  ])("resolves %s to the exact profile of %s", (alias, apiType) => {
+    const profile = findDeviceDefinition(apiType);
+    expect(profile).toBeDefined();
+    expect(findDeviceDefinition(" " + alias.toUpperCase() + " ")).toBe(profile);
+  });
+
+  it("keeps regionless Plug Mini and original Smart Fan independent of newer variants", () => {
+    const mini = findDeviceDefinition("Plug Mini");
+    expect(mini?.commands?.map(item => item.command)).toEqual(["turnOn", "turnOff", "toggle"]);
+    expect(mini?.statusFields?.map(item => item.key)).toEqual(["power", "switchStatus"]);
+    expect(supportsOnOffConfirmation("Plug Mini")).toBe(true);
+    expect(supportsEnvironmentStatus("Plug Mini")).toBe(true);
+    expect(findDeviceDefinition("Smart Fan")?.commands?.map(item => item.command))
+      .toEqual(["turnOn", "turnOff", "setAllStatus"]);
+    expect(getStatusFieldsForDevice("Smart Fan").map(field => field.key)).toContain("speed");
+    expect(supportsDeviceStatus("Smart Fan")).toBe(true);
   });
 
   it("has no ambiguous exact aliases", () => {
@@ -129,6 +173,11 @@ describe("device definitions", () => {
   it("does not classify a longer unknown model by substring", () => {
     expect(findDeviceDefinition("Robot Vacuum Cleaner S100")).toBeUndefined();
     expect(findDeviceDefinition("Hub 40")).toBeUndefined();
+    for (const name of ["Robot Vacuum Cleaner", "Lockbox", "Smart Fan Plus", "Plug Mini (XX)", "S200", "Meter Pro XL", "RGBIC Rope Max"]) {
+      expect(findDeviceDefinition(name)).toBeUndefined();
+      expect(supportsDeviceStatus(name)).toBe(false);
+      expect(shouldHideDevice(name)).toBe(false);
+    }
     expect(findDeviceDefinition(undefined)).toBeUndefined();
   });
 
@@ -216,9 +265,10 @@ describe("device definitions", () => {
     expect(shouldHideDevice("Unrecognized Device")).toBe(false);
   });
 
-  it("publishes unique explicit API aliases for the new type table", () => {
+  it("lists each official type exactly once, separate from compatibility names", () => {
     const aliases = Object.values(officialDeviceTypes).flatMap((types) => [...types]);
-    expect(aliases.length).toBeGreaterThan(officialApiDeviceTypes.length);
+    expect(aliases.sort()).toEqual([...officialApiDeviceTypes].sort());
+    expect(new Set(aliases).size).toBe(aliases.length);
   });
 });
 

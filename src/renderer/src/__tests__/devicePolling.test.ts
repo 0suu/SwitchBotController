@@ -47,12 +47,17 @@ describe("devicePolling", () => {
   it("only includes cloud enabled devices that have an official status endpoint", () => {
     const devices: AnyDevice[] = [
       device("meter", "Meter"),
+      device("old-meter", "Meter Pro CO2"),
+      device("old-fan", "Fan"),
+      device("new-type", "Meter Pro XL"),
+      { ...device("ir-fan", "Fan"), isInfraredRemote: true },
+      device("old-disabled", "Meter Plus", false),
       device("indoor-camera", "Indoor Cam"),
       device("camera", "Pan/Tilt Cam 2K"),
       device("disabled", "Meter", false),
       { ...device("remote", "Air Conditioner"), isInfraredRemote: true },
     ];
 
-    expect(getPollTargets(devices).map((item) => item.deviceId)).toEqual(["meter"]);
+    expect(getPollTargets(devices).map((item) => item.deviceId)).toEqual(["meter", "old-meter", "old-fan"]);
   });
 });
