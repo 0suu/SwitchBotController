@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
@@ -11,14 +11,8 @@ import {
   DEFAULT_PARAMETER,
 } from "../../constants/commandConstants";
 
-const mockSendDeviceCommand = jest.fn((payload: unknown) => ({
-  type: "devices/sendCommand",
-  payload,
-}));
-const mockClearDeviceCommandError = jest.fn((deviceId: string) => ({
-  type: "devices/clearDeviceCommandError",
-  payload: deviceId,
-}));
+let commandPromise: Promise<unknown> = Promise.resolve();
+const mockSendDeviceCommand = jest.fn((payload: unknown) => () => commandPromise);
 
 jest.mock("../../constants/commandConstants", () => {
   const actual = jest.requireActual("../../constants/commandConstants");
@@ -31,8 +25,6 @@ jest.mock("../../constants/commandConstants", () => {
 });
 
 jest.mock("../../store/slices/deviceSlice", () => ({
-  clearDeviceCommandError: (deviceId: string) =>
-    mockClearDeviceCommandError(deviceId),
   sendDeviceCommand: (payload: unknown) => mockSendDeviceCommand(payload),
   selectCommandErrorForDevice: () => null,
   selectIsCommandSendingForDevice: () => false,
@@ -78,35 +70,28 @@ describe("DeviceControls", () => {
       },
     });
 
-  const renderControls = (store: ReturnType<typeof createTestStore>, device = mockDevice) =>
-    render(
-      <Provider store={store}>
-        <ThemeProvider theme={testTheme}>
-          <DeviceControls device={device} />
-        </ThemeProvider>
-      </Provider>
-    );
+  const controls = (store: ReturnType<typeof createTestStore>, device = mockDevice, confirm?: boolean) => (
+    <Provider store={store}>
+      <ThemeProvider theme={testTheme}>
+        <DeviceControls device={device} confirmOnOffPressActions={confirm} />
+      </ThemeProvider>
+    </Provider>
+  );
 
   beforeEach(() => {
     mockSendDeviceCommand.mockClear();
-    mockClearDeviceCommandError.mockClear();
+    commandPromise = Promise.resolve();
     (window.electronStore.get as jest.Mock).mockReset().mockResolvedValue(undefined);
   });
 
-  it("sends turn-on command payload using command constants", () => {
+  it("sends turn-on command payload using command constants", async () => {
     const store = createTestStore();
 
-    render(
-      <Provider store={store}>
-        <ThemeProvider theme={testTheme}>
-          <DeviceControls device={mockDevice} confirmOnOffPressActions={false} />
-        </ThemeProvider>
-      </Provider>
-    );
+    render(controls(store, mockDevice, false));
 
     fireEvent.click(screen.getByRole("button", { name: "Turn On" }));
+    await act(async () => { await commandPromise; });
 
-    expect(mockClearDeviceCommandError).toHaveBeenCalledWith(mockDevice.deviceId);
     expect(mockSendDeviceCommand).toHaveBeenCalledWith({
       deviceId: mockDevice.deviceId,
       command: COMMAND_TURN_ON,
@@ -122,7 +107,7 @@ describe("DeviceControls", () => {
     );
     const store = createTestStore();
 
-    renderControls(store);
+    render(controls(store));
 
     const turnOnButton = screen.getByRole("button", { name: "Turn On" });
     expect(turnOnButton).toBeDisabled();
@@ -136,9 +121,10 @@ describe("DeviceControls", () => {
 
     fireEvent.click(turnOnButton);
     const confirmButton = screen.getByRole("button", { name: "Confirm" });
-    act(() => {
+    await act(async () => {
       confirmButton.click();
       confirmButton.click();
+      await commandPromise;
     });
 
     expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
@@ -154,7 +140,7 @@ describe("DeviceControls", () => {
     (window.electronStore.get as jest.Mock).mockRejectedValue(new Error("store unavailable"));
     const store = createTestStore();
 
-    renderControls(store);
+    render(controls(store));
 
     await act(async () => { await Promise.resolve(); });
     fireEvent.click(screen.getByRole("button", { name: "Turn On" }));
@@ -186,7 +172,7 @@ describe("DeviceControls", () => {
       deviceType: "Lock Vision",
     };
     const store = createTestStore();
-    renderControls(store, lockVision);
+    render(controls(store, lockVision));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -208,12 +194,54 @@ describe("DeviceControls", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(mockSendDeviceCommand).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await commandPromise;
+    });
     expect(mockSendDeviceCommand).toHaveBeenCalledWith({
       deviceId: lockVision.deviceId,
       command: "createKey",
       parameter: { name: "Guest", type: "permanent", password: "654321" },
       commandType: COMMAND_TYPE_COMMAND,
     });
+  });
+
+  it("keeps a pending confirmation bound to the device that opened it", async () => {
+    const store = createTestStore();
+    const view = render(controls(store, mockDevice, true));
+    fireEvent.click(screen.getByRole("button", { name: "Turn On" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    const nextDevice = { ...mockDevice, deviceId: "next-device-id", deviceName: "Next Device" };
+    view.rerender(controls(store, nextDevice, true));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  it("blocks duplicate commands while pending, then allows retry after failure", async () => {
+    let rejectFirstCommand!: (error: Error) => void;
+    commandPromise = new Promise((_, reject) => { rejectFirstCommand = reject; });
+    const store = createTestStore();
+    render(controls(store, mockDevice, false));
+    const turnOnButton = screen.getByRole("button", { name: "Turn On" });
+
+    fireEvent.click(turnOnButton);
+    expect(turnOnButton).toBeDisabled();
+    fireEvent.click(turnOnButton);
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      rejectFirstCommand(new Error("offline"));
+      await commandPromise.catch(() => undefined);
+    });
+    commandPromise = Promise.resolve();
+    expect(turnOnButton).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(turnOnButton);
+      await commandPromise;
+    });
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(2);
   });
 });

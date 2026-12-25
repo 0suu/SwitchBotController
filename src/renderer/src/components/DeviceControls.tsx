@@ -16,7 +16,6 @@ import {
 import { AnyDevice, DeviceStatusResponseBody } from "../../../api/types";
 import { AppDispatch, RootState } from "../store/store";
 import {
-  clearDeviceCommandError,
   selectCommandErrorForDevice,
   selectIsCommandSendingForDevice,
   sendDeviceCommand,
@@ -104,7 +103,6 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     deviceId: string;
     enabled: boolean;
   } | null>(null);
-  const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [isExecutingCommand, setIsExecutingCommand] = useState(false);
   const inFlightRef = useRef(false);
   const mountedRef = useRef(false);
@@ -129,7 +127,6 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
   }, []);
 
   useEffect(() => {
-    setConfirmDialogOpen(false);
     setPendingCommand(null);
   }, [device.deviceId]);
 
@@ -203,8 +200,11 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
   ) => {
     if (inFlightRef.current || !isTokenValid) return;
     inFlightRef.current = true;
+    const finishExecution = () => {
+      inFlightRef.current = false;
+      if (mountedRef.current) setIsExecutingCommand(false);
+    };
     try {
-      dispatch(clearDeviceCommandError(device.deviceId));
       const result = dispatch(
         sendDeviceCommand({
           deviceId: device.deviceId,
@@ -213,28 +213,10 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
           commandType,
         })
       );
-      if (typeof result?.then === "function") {
-        setIsExecutingCommand(true);
-        void Promise.resolve(result).then(
-          () => {
-            inFlightRef.current = false;
-            if (mountedRef.current) setIsExecutingCommand(false);
-          },
-          () => {
-            inFlightRef.current = false;
-            if (mountedRef.current) setIsExecutingCommand(false);
-          }
-        );
-      } else {
-        // Redux async thunks return a promise in production. Keep the guard for
-        // the remainder of this event turn when a test store returns an action.
-        queueMicrotask(() => {
-          inFlightRef.current = false;
-        });
-      }
+      setIsExecutingCommand(true);
+      void result.then(finishExecution, finishExecution);
     } catch (error) {
-      inFlightRef.current = false;
-      setIsExecutingCommand(false);
+      finishExecution();
       throw error;
     }
   };
@@ -249,34 +231,23 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     const spec = definition?.commands?.find(item => item.command === command);
     if (requiresConfirmation || spec?.requiresConfirmation || shouldConfirmCommand(command)) {
       setPendingCommand({ deviceId: device.deviceId, command, parameter, commandType });
-      setConfirmDialogOpen(true);
       return;
     }
     executeCommand(command, parameter, commandType);
   };
 
   const handleConfirmCancel = () => {
-    setConfirmDialogOpen(false);
     setPendingCommand(null);
   };
 
   const handleConfirmProceed = () => {
-    if (
-      !pendingCommand ||
-      pendingCommand.deviceId !== device.deviceId ||
-      !confirmDialogOpen ||
-      inFlightRef.current
-    ) {
-      setConfirmDialogOpen(false);
-      return;
-    }
+    setPendingCommand(null);
+    if (pendingCommand?.deviceId !== device.deviceId) return;
     executeCommand(
       pendingCommand.command,
       pendingCommand.parameter,
       pendingCommand.commandType
     );
-    setConfirmDialogOpen(false);
-    setPendingCommand(null);
   };
 
   const controlsDisabled =
@@ -284,7 +255,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     !isTokenValid ||
     isExecutingCommand ||
     !confirmationSettingReady ||
-    confirmDialogOpen;
+    Boolean(pendingCommand);
 
   const controlProps = {
     device,
@@ -316,7 +287,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
   return (
     <Box sx={{ p: dense ? 0.5 : 0, borderRadius: 1 }}>
       <Dialog
-        open={confirmDialogOpen}
+        open={Boolean(pendingCommand)}
         onClose={handleConfirmCancel}
       >
         <DialogTitle>{t("Confirm action")}</DialogTitle>
@@ -334,7 +305,6 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
           <Button
             onClick={handleConfirmProceed}
             variant="contained"
-            disabled={isExecutingCommand || !pendingCommand}
           >
             {t("Confirm")}
           </Button>
