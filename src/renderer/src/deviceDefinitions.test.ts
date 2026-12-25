@@ -232,3 +232,22 @@ it("does not merge independent buttons that call the same API command", () => {
     .map(command => command.fixedParameter)).toEqual(["on", "off"]);
   expect(findDeviceDefinition("RGBICWW Ceiling Light")?.commands?.map(c => c.command)).toContain("turnOff");
 });
+
+it("lists device-specific fields, including optional statuses available only on some keypad models", () => {
+  const fields = (type: string) => getStatusFieldsForDevice(type).map(field => field.key);
+  expect(fields("Keypad")).not.toContain("battery");
+  expect(fields("Keypad Touch")).toContain("battery");
+  expect(fields("Garage Door Opener")).toContain("doorStatus");
+  expect(fields("Bot")).toEqual(expect.arrayContaining(["deviceMode", "battery", "power"]));
+  expect(fields("Strip Light 3")).toContain("color");
+});
+
+it.each([
+  ["Blind Tilt", "setPosition", ["up;0", "down; 60", "up;100"], ["left;10", "up;101", "up;3", "up;-2"]],
+  ["Relay Switch 2PM", "setMode", ["1;0", "2;3"], ["1;4", "3;0", "1", ""]],
+] as const)("validates the text parameter for %s", (model, command, valid, invalid) => {
+  const spec = findDeviceDefinition(model)?.commands?.find(c => c.command === command)?.parameter;
+  if (spec?.type !== "text") throw Error("Missing parameter");
+  for (const value of valid) expect(spec.validate?.(value)).toBe(true);
+  for (const value of invalid) expect(spec.validate?.(value)).toBe(false);
+});

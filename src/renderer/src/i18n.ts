@@ -633,6 +633,21 @@ const ja: Dictionary = {
   "Failed to fetch devices": "機器一覧の取得に失敗しました。",
   "Failed to fetch device status": "機器の状態を取得できませんでした。",
   "Polling failed": "定期更新に失敗しました。",
+  "Group": "グループ",
+  "Cloud service": "クラウドサービス",
+  "Filter": "フィルター",
+  "Sound": "サウンド",
+  "Empty": "空",
+  "OK": "正常",
+  "switchMode": "スイッチモード",
+  "pressMode": "押すモード",
+  "customizeMode": "カスタムモード",
+  "up": "上向き",
+  "down": "下向き",
+  "direct": "直風",
+  "natural": "自然風",
+  "sleep": "おやすみ",
+  "baby": "ベビー",
 };
 
 const dictionaries: Record<Language, Dictionary> = {

@@ -47,7 +47,7 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
         ? findRemoteDefinition(("remoteType" in device && device.remoteType) || device.deviceType)?.icon
         : def?.icon;
     const Icon = icon ? icons[icon] : DeviceUnknownIcon;
-    const statusFields = isInfraredRemote ? [] : getStatusFieldsForDevice(device.deviceType);
+    const statusFields = isInfraredRemote ? [] : getStatusFieldsForDevice(device.deviceType).filter(field => !field.detailOnly);
     const status = useSelector((state: RootState) => isInfraredRemote ? undefined : state.devices.deviceStatuses[device.deviceId]);
     const statusMetadata = useSelector((state: RootState) => isInfraredRemote ? undefined : state.devices.deviceStatusMetadata[device.deviceId]);
     const deviceStatus = isInfraredRemote ? undefined : providedStatus ?? status;

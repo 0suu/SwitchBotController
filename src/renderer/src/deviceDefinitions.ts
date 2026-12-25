@@ -37,6 +37,7 @@ export type ParameterSpec =
       placeholder?: string;
       helperText?: string;
       parseAsJson?: boolean;
+      validate?: (value: string) => boolean;
       multiline?: boolean;
     };
 
@@ -59,6 +60,7 @@ export interface DeviceCommandDefinition {
 }
 
 export interface DeviceStatusField {
+  detailOnly?: boolean;
   key: string;
   label?: string;
   unit?: string;
@@ -130,7 +132,8 @@ export const officialDeviceTypes = {
   hub4: ["Hub 4"],
   videoDoorbell: ["Video Doorbell"],
   visionDoorbell: ["Vision Doorbell"],
-  keypad: ["Keypad", "Keypad Touch", "Keypad Vision", "Keypad Vision Pro"],
+  keypad: ["Keypad"],
+  keypadWithBattery: ["Keypad Touch", "Keypad Vision", "Keypad Vision Pro"],
   lockVision: ["Lock Vision", "Lock Vision Pro"],
   motionSensor: ["Motion Sensor"],
   contactSensor: ["Contact Sensor"],
@@ -216,6 +219,11 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn Off", command: COMMAND_TURN_OFF },
       { label: "Press", command: COMMAND_PRESS },
     ],
+    statusFields: [
+      { key: "power", label: "Power" },
+      { key: "battery", label: "Battery", formatter: v => typeof v === "number" ? `${v}%` : undefined },
+      { key: "deviceMode", label: "Mode", detailOnly: true },
+    ],
   },
   {
     key: "curtain",
@@ -241,6 +249,8 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "calibrate", label: "Calibrated", detailOnly: true },
+      { key: "group", label: "Group", detailOnly: true },
       { key: "slidePosition", label: "Pos", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "moving", label: "Moving" },
       { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
@@ -257,6 +267,7 @@ const definitions: DeviceDefinition[] = [
         parameter: {
           type: "text",
           defaultValue: "up;100",
+          validate: value => /^(up|down);\s*(?:100|[1-9]?[02468])$/.test(value),
           placeholder: "direction;position (e.g. up;60)",
           helperText: "direction: up/down, position 0-100 (multiple of 2)",
         },
@@ -266,6 +277,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Close Down", command: "closeDown" },
     ],
     statusFields: [
+      { key: "calibrate", label: "Calibrated", detailOnly: true },
+      { key: "group", label: "Group", detailOnly: true },
       { key: "slidePosition", label: "Pos", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "direction", label: "Dir" },
       { key: "moving", label: "Moving" },
@@ -283,6 +296,7 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "calibrate", label: "Calibrated", detailOnly: true },
       { key: "slidePosition", label: "Pos", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "moving", label: "Moving" },
       { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
@@ -536,6 +550,10 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+      { key: "power", label: "Current power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      { key: "usedElectricity", label: "Used Electricity" },
+      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
     ],
   },
@@ -589,6 +607,7 @@ const definitions: DeviceDefinition[] = [
         parameter: {
           type: "text",
           defaultValue: "1;0",
+          validate: value => /^[12];[0-3]$/.test(value),
           placeholder: "channel;mode (e.g. 1;0)",
           helperText: "Mode: 0 toggle, 1 edge, 2 detached, 3 momentary",
         },
@@ -624,6 +643,10 @@ const definitions: DeviceDefinition[] = [
       { label: "Turn On", command: COMMAND_TURN_ON },
       { label: "Turn Off", command: COMMAND_TURN_OFF },
     ],
+    statusFields: [
+      { key: "doorStatus", label: "Door", formatter: v => v === 0 ? "On" : v === 1 ? "Off" : undefined },
+      { key: "online", label: "Online" },
+    ],
   },
   {
     key: "humidifier",
@@ -646,6 +669,9 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "auto", label: "Auto", detailOnly: true },
+      { key: "childLock", label: "Child Lock" },
+      { key: "sound", label: "Sound", detailOnly: true },
       { key: "power", label: "Power" },
       { key: "humidity", label: "Humidity", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "temperature", label: "Temp", formatter: (v) => (v === undefined ? "—" : `${Number(v).toFixed(1)}°C`) },
@@ -687,6 +713,7 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "filterElement", label: "Filter", detailOnly: true },
       { key: "power", label: "Power" },
       { key: "humidity", label: "Humidity", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "mode", label: "Mode" },
@@ -811,6 +838,9 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "nightStatus", label: "Nightlight" },
+      { key: "verticalOscillation", label: "Vertical Oscillation", detailOnly: true },
+      { key: "chargingStatus", label: "Charging", detailOnly: true },
       { key: "power", label: "Power" },
       { key: "mode", label: "Mode" },
       { key: "fanSpeed", label: "Speed" },
@@ -955,6 +985,8 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "waterBaseBattery", label: "Water Base Battery", formatter: v => typeof v === "number" ? `${v}%` : undefined },
+      { key: "taskType", label: "Task" },
       { key: "workingStatus", label: "Status" },
       { key: "onlineStatus", label: "Online" },
       { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
@@ -990,6 +1022,7 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "enableCloudService", label: "Cloud service", detailOnly: true },
       { key: "workingStatus", label: "Status" },
       { key: "onlineStatus", label: "Online" },
       { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
@@ -1233,6 +1266,15 @@ const definitions: DeviceDefinition[] = [
     commands: keyManagementCommands,
   },
   {
+    key: "keypadWithBattery",
+    matchers: officialDeviceTypes.keypadWithBattery,
+    supportsStatus: true,
+    commands: keyManagementCommands,
+    statusFields: [
+      { key: "battery", label: "Battery", formatter: v => typeof v === "number" ? `${v}%` : undefined },
+    ],
+  },
+  {
     key: "stripLight3",
     icon: "light",
     matchers: officialDeviceTypes.stripLight3,
@@ -1259,6 +1301,8 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
+      { key: "onlineStatus", label: "Online" },
+      { key: "color", label: "Color" },
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "colorTemperature", label: "ColorTemp", formatter: (v) => (v === undefined ? "—" : `${v}K`) },

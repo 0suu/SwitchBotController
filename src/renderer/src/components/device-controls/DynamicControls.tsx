@@ -101,6 +101,9 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
       ) {
         return { valid: false, message: t("Enter a value before sending this command.") };
       }
+      if (spec.validate && (typeof textValue !== "string" || !spec.validate(textValue))) {
+        return { valid: false, message: t(spec.helperText || "Enter a value within the allowed range.") };
+      }
       if (spec.parseAsJson) {
         try {
           const parsed = JSON.parse(textValue || "{}");
