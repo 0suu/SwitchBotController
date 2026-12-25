@@ -57,7 +57,6 @@ const en: Dictionary = {
   "No device selected.": "No device selected.",
   "Back to List": "Back to List",
   "Refresh Status": "Refresh Status",
-  "API Credentials not validated.": "API Credentials not validated.",
   "Controls Section Title": "Controls",
   Status: "Status",
   "Status API is not available for virtual infrared remotes. Use the controls above to send commands.":
@@ -235,7 +234,6 @@ const ja: Dictionary = {
   "No device selected.": "デバイスが選択されていません。",
   "Back to List": "一覧に戻る",
   "Refresh Status": "ステータス更新",
-  "API Credentials not validated.": "API 認証情報が検証されていません。",
   "Controls Section Title": "操作",
   Status: "ステータス",
   "Status API is not available for virtual infrared remotes. Use the controls above to send commands.":

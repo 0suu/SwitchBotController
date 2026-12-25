@@ -7,8 +7,8 @@ import deviceReducer, {
   fetchDeviceStatus,
   pollAllDeviceStatuses,
   sendDeviceCommand,
-  setDevices,
-  setSelectedDeviceId,
+  fetchDevices,
+  loadDeviceOrder,
 } from "../deviceSlice";
 
 const device = (deviceId: string, deviceType = "Meter"): AnyDevice => ({
@@ -26,19 +26,26 @@ const status = (deviceId: string, temperature: number): DeviceStatusResponseBody
   temperature,
 });
 
+const setDevices = (deviceList: AnyDevice[]) => sessionChanged({ deviceList, infraredRemoteList: [] });
+
 describe("device status state", () => {
-  it("keeps selected status attached to its device while another device completes", () => {
+  it("keeps status, loading and errors attached to the correct device", () => {
     let state = deviceReducer(undefined, setDevices([device("a"), device("b")]));
-    state = deviceReducer(state, setSelectedDeviceId("b"));
+    state = deviceReducer(state, fetchDeviceStatus.pending("b-request", "b"));
+    state = deviceReducer(state, fetchDeviceStatus.fulfilled(
+      { deviceId: "b", status: status("b", 24), sessionGeneration: 1 }, "b-request", "b"
+    ));
+    state = deviceReducer(state, fetchDeviceStatus.pending("reload-b", "b"));
     state = deviceReducer(state, fetchDeviceStatus.pending("a-request", "a"));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
-      { deviceId: "a", status: status("a", 21), sessionGeneration: 0 },
+      { deviceId: "a", status: status("a", 21), sessionGeneration: 1 },
       "a-request",
       "a"
     ));
 
-    expect(state.selectedDevice.deviceId).toBe("b");
-    expect(state.selectedDevice.status).toBeNull();
+    expect(state.statusRequestIds).toEqual({ b: "reload-b" });
+    expect(state.deviceStatuses.b?.temperature).toBe(24);
+    expect(state.deviceStatusMetadata.b?.lastError).toBeNull();
     expect(state.deviceStatuses.a?.temperature).toBe(21);
   });
 
@@ -47,12 +54,12 @@ describe("device status state", () => {
     state = deviceReducer(state, fetchDeviceStatus.pending("old-request", "a"));
     state = deviceReducer(state, fetchDeviceStatus.pending("new-request", "a"));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
-      { deviceId: "a", status: status("a", 22), sessionGeneration: 0 },
+      { deviceId: "a", status: status("a", 22), sessionGeneration: 1 },
       "new-request",
       "a"
     ));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
-      { deviceId: "a", status: status("a", 15), sessionGeneration: 0 },
+      { deviceId: "a", status: status("a", 15), sessionGeneration: 1 },
       "old-request",
       "a"
     ));
@@ -65,7 +72,7 @@ describe("device status state", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, fetchDeviceStatus.pending("first", "a"));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
-      { deviceId: "a", status: status("a", 19), sessionGeneration: 0 },
+      { deviceId: "a", status: status("a", 19), sessionGeneration: 1 },
       "first",
       "a"
     ));
@@ -75,7 +82,7 @@ describe("device status state", () => {
       new Error("offline"),
       "second",
       "a",
-      { deviceId: "a", error: "offline", sessionGeneration: 0 }
+      { deviceId: "a", error: "offline", sessionGeneration: 1 }
     ));
 
     expect(state.deviceStatuses.a?.temperature).toBe(19);
@@ -90,11 +97,11 @@ describe("device status state", () => {
     state = deviceReducer(state, fetchDeviceStatus.pending("manual", "a"));
     state = deviceReducer(state, completePolledStatusRequest({
       requestId: "poll-1",
-      sessionGeneration: 0,
+      sessionGeneration: 1,
       result: { deviceId: "a", status: status("a", 15) },
     }));
     state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 0, rateLimited: false },
+      { sessionGeneration: 1, rateLimited: false },
       "poll-1",
       undefined
     ));
@@ -109,11 +116,11 @@ describe("device status state", () => {
     state = deviceReducer(state, beginPolledStatusRequest({ requestId: "limited", deviceIds: ["a"] }));
     state = deviceReducer(state, completePolledStatusRequest({
       requestId: "limited",
-      sessionGeneration: 0,
+      sessionGeneration: 1,
       result: { deviceId: "a", error: "rate limited" },
     }));
     state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 0, rateLimited: true },
+      { sessionGeneration: 1, rateLimited: true },
       "limited",
       undefined
     ));
@@ -124,11 +131,11 @@ describe("device status state", () => {
     state = deviceReducer(state, beginPolledStatusRequest({ requestId: "healthy", deviceIds: ["a"] }));
     state = deviceReducer(state, completePolledStatusRequest({
       requestId: "healthy",
-      sessionGeneration: 0,
+      sessionGeneration: 1,
       result: { deviceId: "a", status: status("a", 20) },
     }));
     state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 0, rateLimited: false },
+      { sessionGeneration: 1, rateLimited: false },
       "healthy",
       undefined
     ));
@@ -154,6 +161,9 @@ describe("device status state", () => {
 
     const polling = store.dispatch(pollAllDeviceStatuses());
     expect(getDeviceStatus).toHaveBeenCalledTimes(3);
+    const duplicate = await store.dispatch(pollAllDeviceStatuses());
+    expect(pollAllDeviceStatuses.rejected.match(duplicate)).toBe(true);
+    expect(getDeviceStatus).toHaveBeenCalledTimes(3);
     pendingReplies.get("b")?.({
       success: true,
       data: { statusCode: 100, body: status("b", 24) },
@@ -175,6 +185,8 @@ describe("device status state", () => {
     expect(store.getState().devices.deviceStatuses.c?.temperature).toBe(20);
     expect(store.getState().devices.deviceStatuses.d?.temperature).toBe(21);
     expect(store.getState().devices.pollRateLimitAttempts).toBe(1);
+    expect(store.getState().devices.pollRequestId).toBeNull();
+    expect(store.getState().devices.statusRequestIds).toEqual({});
   });
 
   it("does not start queued status requests after the account changes", async () => {
@@ -223,14 +235,51 @@ describe("device status state", () => {
       infraredRemoteList: [],
     }));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
-      { deviceId: "old-account", status: status("old-account", 30), sessionGeneration: 0 },
+      { deviceId: "old-account", status: status("old-account", 30), sessionGeneration: 1 },
       "old-request",
       "old-account"
     ));
 
     expect(state.devices.map((item) => item.deviceId)).toEqual(["new-account"]);
     expect(state.deviceStatuses).toEqual({});
-    expect(state.selectedDevice.deviceId).toBeNull();
+    expect(state.statusRequestIds).toEqual({});
+    expect(state.deviceStatusMetadata).toEqual({});
+  });
+
+  it("normalizes remotes identically on validation and refresh, preserving the saved order on logout", async () => {
+    const list = {
+      deviceList: [device("a")],
+      infraredRemoteList: [{ deviceId: "r", remoteType: "TV", deviceName: "TV", hubDeviceId: "hub" }],
+    };
+    const store = configureStore({ reducer: { devices: deviceReducer, settings: () => ({ isTokenValidated: true }) } });
+    store.dispatch(loadDeviceOrder.fulfilled(["r", "a"], "order", undefined));
+    store.dispatch(sessionChanged(list));
+    const validated = store.getState().devices.devices;
+    expect(validated[1]).toMatchObject({ deviceType: "TV", isInfraredRemote: true });
+    (window.switchBotBridge.getDevices as jest.Mock).mockResolvedValueOnce({
+      success: true, data: { statusCode: 100, body: list },
+    });
+    await store.dispatch(fetchDevices()).unwrap();
+    expect(store.getState().devices.devices).toEqual(validated);
+    store.dispatch(sessionChanged(null));
+    expect(store.getState().devices.devices).toEqual([]);
+    expect(store.getState().devices.deviceOrder).toEqual(["r", "a"]);
+  });
+
+  it("keeps overlapping commands and errors scoped to each device", () => {
+    const a = { deviceId: "a", command: "turnOn" };
+    const b = { ...a, deviceId: "b" };
+    let state = deviceReducer(undefined, sendDeviceCommand.pending("a1", a));
+    state = deviceReducer(state, sendDeviceCommand.pending("a2", a));
+    state = deviceReducer(state, sendDeviceCommand.pending("b1", b));
+    state = deviceReducer(state, sendDeviceCommand.rejected(new Error("offline"), "a1", a));
+    expect(state.commandSendingByDevice).toEqual({ a: 1, b: 1 });
+    expect(state.commandErrorByDevice).toEqual({ a: "offline" });
+    state = deviceReducer(state, sendDeviceCommand.rejected(new Error("busy"), "a2", a));
+    expect(state.commandSendingByDevice).toEqual({ b: 1 });
+    state = deviceReducer(state, sessionChanged(null));
+    expect(state.commandSendingByDevice).toEqual({});
+    expect(state.commandErrorByDevice).toEqual({});
   });
 
   it("does not refresh an old account after an in-flight command completes", async () => {
@@ -261,6 +310,6 @@ describe("device status state", () => {
 
     expect(getDeviceStatus).not.toHaveBeenCalled();
     expect(store.getState().devices.devices.map((item) => item.deviceId)).toEqual(["new-account"]);
-    expect(store.getState().devices.commandSending).toBe(false);
+    expect(store.getState().devices.commandSendingByDevice).toEqual({});
   });
 });
