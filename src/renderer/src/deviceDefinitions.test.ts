@@ -157,6 +157,14 @@ describe("device definitions", () => {
     expect(supportsOnOffConfirmation("Curtain")).toBe(false);
   });
 
+  it("keeps simple power commands ordered and separate from model-specific actions", () => {
+    const actions = (type: string) => findDeviceDefinition(type)?.commands?.map(({ command }) => command);
+    expect(actions("Plug")).toEqual(["turnOn", "turnOff"]);
+    expect(actions("Plug Mini (JP)")).toEqual(["turnOn", "turnOff", "toggle"]);
+    expect(actions("Relay Switch 1PM")?.slice(0, 4)).toEqual(["turnOn", "turnOff", "toggle", "setMode"]);
+    expect(actions("Color Bulb")?.slice(0, 4)).toEqual(["turnOn", "turnOff", "toggle", "setBrightness"]);
+  });
+
   it("keeps Relay Switch 2PM channel targeting fixed and unique", () => {
     const commands = findDeviceDefinition("Relay Switch 2PM")?.commands ?? [];
     const channelCommands = commands.filter((command) => command.fixedParameter !== undefined);
