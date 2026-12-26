@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { useLayoutEffect } from "react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { usePersistedDeviceControlState } from "../usePersistedDeviceControlState";
 
 const flushMicrotasks = async () => {
@@ -13,6 +14,24 @@ describe("usePersistedDeviceControlState", () => {
     (window.electronStore.set as jest.Mock).mockReset();
     (window.electronStore.get as jest.Mock).mockResolvedValue(undefined);
     (window.electronStore.set as jest.Mock).mockResolvedValue({ success: true });
+  });
+
+  it("uses the edited color on the very first commit when switching screens in one render", async () => {
+    const commits: string[] = [];
+    function Panel({ detail }: { detail: boolean }) {
+      const [draft, edit] = usePersistedDeviceControlState("first-frame", "light", { color: "#ffffff" });
+      useLayoutEffect(() => {
+        if (detail) commits.push(draft.color);
+      }, [detail, draft.color]);
+      return <button onClick={() => edit({ color: "#12ef34" })}>{draft.color}</button>;
+    }
+
+    const page = render(<Panel key="list" detail={false} />);
+    await act(flushMicrotasks);
+    fireEvent.click(page.getByRole("button"));
+    page.rerender(<Panel key="detail" detail />);
+    await act(flushMicrotasks);
+    expect(commits).toEqual(["#12ef34"]);
   });
 
   it("saves the same color selected again after its previous write failed", async () => {

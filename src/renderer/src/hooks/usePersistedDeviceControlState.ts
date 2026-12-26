@@ -6,10 +6,10 @@ const DEFAULT_DEBOUNCE_MS = 250;
 // A screen can remount before its predecessor's IPC write completes.
 type Submission = { value: unknown; failed?: boolean };
 const pendingDrafts = new Map<string, Submission & { done: Promise<void>; retry: boolean }>();
-// Bridge a completed write and the next screen's read. Never substitute it for the read.
-const savedPreviews = new Map<string, unknown>();
+// The next screen renders before the previous one flushes its debounced edit.
+const draftPreviews = new Map<string, unknown>();
 // A user can also edit and leave before the initial read finishes.
-const finishingLoads = new Map<string, { value: unknown; done: Promise<void> }>();
+const finishingLoads = new Map<string, Promise<void>>();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -30,7 +30,7 @@ const resolveInitialValue = <T,>(storedValue: unknown, defaultValue: T): T => {
 };
 
 const getPreview = (key: string) =>
-  finishingLoads.get(key)?.value ?? pendingDrafts.get(key)?.value ?? savedPreviews.get(key);
+  draftPreviews.get(key) ?? pendingDrafts.get(key)?.value;
 
 const isEqualValue = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
@@ -98,7 +98,7 @@ export const usePersistedDeviceControlState = <T,>(
       }
       if (pendingDrafts.get(key) === pending) {
         pending.failed = !success;
-        if (success) savedPreviews.set(key, value);
+        if (!success && draftPreviews.get(key) === value) draftPreviews.delete(key);
         pendingDrafts.delete(key);
       }
     });
@@ -122,7 +122,7 @@ export const usePersistedDeviceControlState = <T,>(
 
     if (!persist) {
       lastSubmittedRef.current = { value: defaults };
-      savedPreviews.delete(storageKey);
+      draftPreviews.delete(storageKey);
       // Clear drafts written by older app versions for sensitive commands.
       const clearDraft = async () => {
         try {
@@ -145,7 +145,7 @@ export const usePersistedDeviceControlState = <T,>(
     const migration = legacyStateRef.current;
     const loadPersistedState = async () => {
       const finishing = finishingLoads.get(storageKey);
-      if (finishing) await finishing.done;
+      if (finishing) await finishing;
       const pending = pendingDrafts.get(storageKey);
       let storedValue: unknown;
       let needsMigration = false;
@@ -167,7 +167,6 @@ export const usePersistedDeviceControlState = <T,>(
         return;
       }
 
-      savedPreviews.delete(storageKey);
       const persistedValue = resolveInitialValue(storedValue, defaults);
       let nextValue = persistedValue;
       for (const update of updates) {
@@ -180,6 +179,8 @@ export const usePersistedDeviceControlState = <T,>(
         if (updates.length && !isEqualValue(nextValue, persistedValue)) enqueuePersist(storageKey, nextValue);
         return;
       }
+      if (updates.length || needsMigration) draftPreviews.set(storageKey, nextValue);
+      else if (!pending) draftPreviews.delete(storageKey);
       updates.length = 0;
       pendingUpdatesRef.current = null;
       latestStateRef.current = nextValue;
@@ -197,10 +198,9 @@ export const usePersistedDeviceControlState = <T,>(
         return;
       }
       if (!updates.length) return;
-      const finishing = { value: latestStateRef.current, done: load };
-      finishingLoads.set(storageKey, finishing);
+      finishingLoads.set(storageKey, load);
       void load.finally(() => {
-        if (finishingLoads.get(storageKey) === finishing) finishingLoads.delete(storageKey);
+        if (finishingLoads.get(storageKey) === load) finishingLoads.delete(storageKey);
       });
     };
   }, [deviceId, enabled, enqueuePersist, hasChanges, legacyState?.namespace, persist, storageKey]);
@@ -227,7 +227,10 @@ export const usePersistedDeviceControlState = <T,>(
     const pending = pendingDrafts.get(storageKey);
     // A new edit may deliberately select a value whose last write failed.
     if (lastSubmittedRef.current.failed) lastSubmittedRef.current = { value: undefined };
-    if (pending && enabled && persist) pending.retry = isEqualValue(pending.value, nextValue);
+    if (enabled && persist) {
+      draftPreviews.set(storageKey, nextValue);
+      if (pending) pending.retry = isEqualValue(pending.value, nextValue);
+    }
     latestStateRef.current = nextValue;
     setState(nextValue);
   }, [enabled, persist, storageKey]);
