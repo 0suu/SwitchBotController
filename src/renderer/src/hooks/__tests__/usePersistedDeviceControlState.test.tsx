@@ -15,6 +15,35 @@ describe("usePersistedDeviceControlState", () => {
     (window.electronStore.set as jest.Mock).mockResolvedValue({ success: true });
   });
 
+  it("retains the other migrated fields after a transient read failure", async () => {
+    (window.electronStore.get as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockResolvedValueOnce({ brightness: 42 });
+    const { result } = renderHook(() => usePersistedDeviceControlState(
+      "recover", "dynamicControls", { setBrightness: 80, setColor: "255:255:255" },
+      { legacyState: { namespace: "light", migrate: value => ({ setBrightness: (value as { brightness: number }).brightness }) } }
+    ));
+    await act(flushMicrotasks);
+    act(() => result.current[1](current => ({ ...current, setColor: "18:52:86" })));
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    expect(window.electronStore.set).toHaveBeenLastCalledWith(
+      "deviceControlDrafts.recover.dynamicControls", { setBrightness: 42, setColor: "18:52:86" }
+    );
+  });
+
+  it("never overwrites an unreadable saved draft with defaults", async () => {
+    (window.electronStore.get as jest.Mock).mockRejectedValue(new Error("unavailable"));
+    const panel = renderHook(() => usePersistedDeviceControlState("offline", "light", { brightness: 80, color: "#ffffff" }));
+    await act(flushMicrotasks);
+    act(() => panel.result.current[1](current => ({ ...current, color: "#123456" })));
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    expect(panel.result.current[0].color).toBe("#123456");
+    panel.unmount();
+    await act(flushMicrotasks);
+    expect(window.electronStore.set).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     jest.runOnlyPendingTimers();
     jest.useRealTimers();

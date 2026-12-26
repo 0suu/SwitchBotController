@@ -29,6 +29,9 @@ const resolveInitialValue = <T,>(storedValue: unknown, defaultValue: T): T => {
 const isEqualValue = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 
+// A failed IPC read does not mean the user has no stored values.
+const readDraft = (key: string) => window.electronStore.get(key).catch(() => window.electronStore.get(key));
+
 const persistDeviceControlState = async <T,>(storageKey: string, value: T) => {
   try {
     const result = await window.electronStore.set(storageKey, value);
@@ -69,7 +72,7 @@ export const usePersistedDeviceControlState = <T,>(
   const lastPersistedRef = useRef<unknown>(defaultValue);
   const hydratedRef = useRef(false);
   const storageKeyRef = useRef(storageKey);
-  const pendingUpdatesRef = useRef<Array<SetStateAction<T>>>([]);
+  const pendingUpdatesRef = useRef<Array<SetStateAction<T>> | null>(null);
   const [state, setState] = useState<T>(defaultValue);
 
   defaultValueRef.current = defaultValue;
@@ -94,7 +97,7 @@ export const usePersistedDeviceControlState = <T,>(
     let cancelled = false;
     hydratedRef.current = false;
     const updates: Array<SetStateAction<T>> = [];
-    pendingUpdatesRef.current = updates;
+    pendingUpdatesRef.current = enabled && persist ? updates : null;
     const defaults = defaultValueRef.current;
     setState(defaults);
 
@@ -130,11 +133,11 @@ export const usePersistedDeviceControlState = <T,>(
       let storedValue: unknown;
       let needsMigration = false;
       try {
-        storedValue = pending ? pending.value : await window.electronStore.get(storageKey);
+        storedValue = pending ? pending.value : await readDraft(storageKey);
         if (cancelled && !updates.length) return;
         if (storedValue === undefined && migration) {
           const legacyKey = getDeviceControlDraftStorageKey(deviceId, migration.namespace);
-          const legacyValue = await window.electronStore.get(legacyKey);
+          const legacyValue = await readDraft(legacyKey);
           if (legacyValue !== undefined) {
             storedValue = migration.migrate(legacyValue);
             needsMigration = isPlainObject(storedValue) && Object.keys(storedValue).length > 0;
@@ -142,6 +145,9 @@ export const usePersistedDeviceControlState = <T,>(
         }
       } catch (error) {
         console.error(`Failed to load device control draft for ${storageKey}:`, error);
+        // Keep edits in memory, but never overwrite fields we could not read.
+        if (!cancelled) pendingUpdatesRef.current = null;
+        return;
       }
 
       const persistedValue = resolveInitialValue(storedValue, defaults);
@@ -156,6 +162,7 @@ export const usePersistedDeviceControlState = <T,>(
         return;
       }
       updates.length = 0;
+      pendingUpdatesRef.current = null;
       latestStateRef.current = nextValue;
       lastPersistedRef.current = needsMigration || pending ? undefined : persistedValue;
       if (pending) {
@@ -200,9 +207,7 @@ export const usePersistedDeviceControlState = <T,>(
   }, [enabled, enqueuePersist, hasChanges, persist, storageKey]);
 
   const updateState = useCallback<Dispatch<SetStateAction<T>>>((update) => {
-    if (!hydratedRef.current) {
-      pendingUpdatesRef.current.push(update);
-    }
+    pendingUpdatesRef.current?.push(update);
     const nextValue = typeof update === "function"
       ? (update as (previous: T) => T)(latestStateRef.current)
       : update;
