@@ -57,6 +57,55 @@ it("allows suction level zero", async () => {
   expect(send).toHaveBeenCalledWith("PowLevel", 0);
 });
 
+it("restores the saved K10+ suction draft and does not reload it on rerender", async () => {
+  jest.useFakeTimers();
+  (window.electronStore.get as jest.Mock).mockReset();
+  (window.electronStore.set as jest.Mock).mockReset().mockResolvedValue({ success: true });
+  (window.electronStore.get as jest.Mock).mockImplementation(async (key: string) =>
+    key === "deviceControlDrafts.device-migration-k10.vacuum"
+      ? undefined
+      : key === "deviceControlDrafts.device-migration-k10.dynamicControls"
+        ? { PowLevel: 2 }
+        : undefined
+  );
+  const device = {
+    deviceType: "K10+",
+    deviceId: "device-migration-k10",
+    deviceName: "Name",
+    hubDeviceId: "hub",
+    enableCloudService: true,
+  };
+  const sendCommand = jest.fn();
+  const store = configureStore({ reducer: { settings, devices, scenes } });
+  const result = render(
+    <Provider store={store}>
+      <VacuumControls device={device} sendCommand={sendCommand} controlsDisabled={false} />
+    </Provider>
+  );
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+  expect(screen.getByRole("slider", { name: "Vacuum suction level" })).toHaveValue("2");
+  await act(async () => {
+    jest.advanceTimersByTime(250);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(window.electronStore.set).toHaveBeenCalledWith(
+    "deviceControlDrafts.device-migration-k10.vacuum",
+    { vacuumPowerLevel: 2 }
+  );
+  expect(window.electronStore.get).toHaveBeenCalledTimes(2);
+  result.rerender(
+    <Provider store={store}>
+      <VacuumControls device={device} sendCommand={sendCommand} controlsDisabled={false} />
+    </Provider>
+  );
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(window.electronStore.get).toHaveBeenCalledTimes(2);
+  jest.runOnlyPendingTimers();
+  jest.useRealTimers();
+});
+
 it("uses the fan's own wind and nightlight codes", async () => {
   const send = await renderPanel(FanControls, "Battery Circulator Fan");
   fireEvent.click(screen.getByRole("button", { name: "Baby" }));

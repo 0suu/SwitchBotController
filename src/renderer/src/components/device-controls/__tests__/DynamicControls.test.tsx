@@ -17,6 +17,24 @@ describe("DynamicControls", () => {
     hubDeviceId: "test-hub",
   });
 
+  it.each([
+    ["RGBICWW Strip Light", "light", { brightness: 42, colorTemp: 3500, color: "#123456" }, ["42", "3500"]],
+    ["RGBICWW Ceiling Light", "light", { brightness: 42, colorTemp: 3500 }, ["42", "3500", "80"]],
+    ["Battery Circulator Fan 2 Pro", "fan", { fanSpeed: 76 }, ["76"]],
+    ["Battery Circulator Fan 2 Pro", "fan", { fanSpeed: 150 }, ["50"]],
+  ] as const)("restores compatible saved controls for %s", async (model, namespace, oldDraft, expected) => {
+    (window.electronStore.get as jest.Mock).mockImplementation(async (key: string) =>
+      key === `deviceControlDrafts.test-device.${namespace}` ? oldDraft : undefined
+    );
+    const sendCommand = jest.fn();
+    await act(async () => {
+      render(<DynamicControls device={device(model)} sendCommand={sendCommand} controlsDisabled={false} />);
+    });
+    expect(screen.getAllByRole("slider").map(input => (input as HTMLInputElement).value)).toEqual(expected);
+    if ("color" in oldDraft) expect(screen.getByDisplayValue("18:52:86")).toBeInTheDocument();
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     (window.electronStore.get as jest.Mock).mockReset().mockResolvedValue(undefined);
     (window.electronStore.delete as jest.Mock).mockReset().mockResolvedValue({ success: true });

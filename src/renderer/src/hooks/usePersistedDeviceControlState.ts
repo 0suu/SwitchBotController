@@ -3,6 +3,14 @@ import { getDeviceControlDraftStorageKey } from "../components/device-controls/u
 
 const DEFAULT_DEBOUNCE_MS = 250;
 
+// A screen can remount before its predecessor's IPC write completes.
+type Submission = { value: unknown; failed?: boolean };
+const pendingDrafts = new Map<string, Submission & { done: Promise<void>; retry: boolean }>();
+// The next screen renders before the previous one flushes its debounced edit.
+const draftPreviews = new Map<string, unknown>();
+// A user can also edit and leave before the initial read finishes.
+const finishingLoads = new Map<string, Promise<void>>();
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -21,8 +29,14 @@ const resolveInitialValue = <T,>(storedValue: unknown, defaultValue: T): T => {
   return storedValue as T;
 };
 
+const getPreview = (key: string) =>
+  draftPreviews.get(key) ?? pendingDrafts.get(key)?.value;
+
 const isEqualValue = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
+
+// A failed IPC read does not mean the user has no stored values.
+const readDraft = (key: string) => window.electronStore.get(key).catch(() => window.electronStore.get(key));
 
 const persistDeviceControlState = async <T,>(storageKey: string, value: T) => {
   try {
@@ -45,117 +59,158 @@ export const usePersistedDeviceControlState = <T,>(
   deviceId: string,
   namespace: string,
   defaultValue: T,
-  options?: { debounceMs?: number; persist?: boolean; enabled?: boolean }
+  options?: {
+    debounceMs?: number;
+    persist?: boolean;
+    enabled?: boolean;
+    legacyState?: { namespace: string; migrate: (storedValue: unknown) => Partial<T> };
+  }
 ) => {
   const debounceMs = options?.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const persist = options?.persist !== false;
   const enabled = options?.enabled !== false;
+  const legacyState = options?.legacyState;
+  const legacyStateRef = useRef(legacyState);
+  legacyStateRef.current = legacyState;
   const storageKey = getDeviceControlDraftStorageKey(deviceId, namespace);
   const defaultValueRef = useRef(defaultValue);
-  const latestStateRef = useRef(defaultValue);
-  const lastPersistedRef = useRef<unknown>(defaultValue);
-  const hydratedRef = useRef(false);
+  const [state, setState] = useState<T>(() =>
+    enabled && persist ? resolveInitialValue(getPreview(storageKey), defaultValue) : defaultValue
+  );
+  const latestStateRef = useRef(state);
+  const lastSubmittedRef = useRef<Submission>({ value: defaultValue });
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const storageKeyRef = useRef(storageKey);
-  const pendingUpdatesRef = useRef<Array<SetStateAction<T>>>([]);
-  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const [state, setState] = useState<T>(defaultValue);
-
+  const pendingUpdatesRef = useRef<Array<SetStateAction<T>> | null>(null);
   defaultValueRef.current = defaultValue;
   latestStateRef.current = state;
   storageKeyRef.current = storageKey;
 
+  const hasChanges = useCallback((key: string) =>
+    !isEqualValue(latestStateRef.current, pendingDrafts.get(key)?.value ?? lastSubmittedRef.current.value), []);
+
   const enqueuePersist = useCallback((key: string, value: T) => {
-    persistQueueRef.current = persistQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        const succeeded = await persistDeviceControlState(key, value);
-        if (succeeded && storageKeyRef.current === key) {
-          lastPersistedRef.current = value;
-        }
-      });
+    const previous = pendingDrafts.get(key);
+    const done = (previous?.done ?? Promise.resolve()).then(async () => {
+      let success = await persistDeviceControlState(key, value);
+      if (!success && pending.retry && pendingDrafts.get(key) === pending) {
+        success = await persistDeviceControlState(key, value);
+      }
+      if (pendingDrafts.get(key) === pending) {
+        pending.failed = !success;
+        if (!success && draftPreviews.get(key) === value) draftPreviews.delete(key);
+        pendingDrafts.delete(key);
+      }
+    });
+    const pending = { value, done, retry: true, failed: false };
+    if (storageKeyRef.current === key) lastSubmittedRef.current = pending;
+    pendingDrafts.set(key, pending);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    hydratedRef.current = false;
-    pendingUpdatesRef.current = [];
-    setState(defaultValueRef.current);
+    let loaded = false;
+    setLoadedKey(null);
+    const updates: Array<SetStateAction<T>> = [];
+    pendingUpdatesRef.current = enabled && persist ? updates : null;
+    const defaults = defaultValueRef.current;
+    const preview = enabled && persist ? getPreview(storageKey) : undefined;
+    latestStateRef.current = resolveInitialValue(preview, defaults);
+    setState(latestStateRef.current);
 
-    if (!enabled) {
-      return () => {
-        cancelled = true;
-      };
-    }
+    if (!enabled) return;
 
     if (!persist) {
-      hydratedRef.current = true;
-      lastPersistedRef.current = defaultValueRef.current;
+      lastSubmittedRef.current = { value: defaults };
+      draftPreviews.delete(storageKey);
       // Clear drafts written by older app versions for sensitive commands.
-      persistQueueRef.current = persistQueueRef.current
-        .catch(() => undefined)
-        .then(async () => {
-          try {
-            const result = await window.electronStore.delete(storageKey);
-            if (result && !result.success) {
-              console.error(
-                `Failed to clear device control draft for ${storageKey}:`,
-                result.error || "Unknown error"
-              );
-            }
-          } catch (error) {
-            console.error(`Failed to clear device control draft for ${storageKey}:`, error);
+      const clearDraft = async () => {
+        try {
+          await pendingDrafts.get(storageKey)?.done;
+          const result = await window.electronStore.delete(storageKey);
+          if (result && !result.success) {
+            console.error(
+              `Failed to clear device control draft for ${storageKey}:`,
+              result.error || "Unknown error"
+            );
           }
-        });
-      return () => {
-        cancelled = true;
+        } catch (error) {
+          console.error(`Failed to clear device control draft for ${storageKey}:`, error);
+        }
       };
+      void clearDraft();
+      return;
     }
 
+    const migration = legacyStateRef.current;
     const loadPersistedState = async () => {
+      const finishing = finishingLoads.get(storageKey);
+      if (finishing) await finishing;
+      const pending = pendingDrafts.get(storageKey);
+      let storedValue: unknown;
+      let needsMigration = false;
       try {
-        const storedValue = await window.electronStore.get(storageKey);
-        if (cancelled) return;
-        const persistedValue = resolveInitialValue(storedValue, defaultValueRef.current);
-        let nextValue = persistedValue;
-        for (const update of pendingUpdatesRef.current) {
-          nextValue = typeof update === "function"
-            ? (update as (previous: T) => T)(nextValue)
-            : update;
+        storedValue = pending ? pending.value : await readDraft(storageKey);
+        if (cancelled && !updates.length) return;
+        if (storedValue === undefined && migration) {
+          const legacyKey = getDeviceControlDraftStorageKey(deviceId, migration.namespace);
+          const legacyValue = await readDraft(legacyKey);
+          if (legacyValue !== undefined) {
+            storedValue = migration.migrate(legacyValue);
+            needsMigration = isPlainObject(storedValue) && Object.keys(storedValue).length > 0;
+          }
         }
-        pendingUpdatesRef.current = [];
-        latestStateRef.current = nextValue;
-        lastPersistedRef.current = persistedValue;
-        hydratedRef.current = true;
-        setState(nextValue);
       } catch (error) {
         console.error(`Failed to load device control draft for ${storageKey}:`, error);
-        if (cancelled) return;
-        let fallbackValue = defaultValueRef.current;
-        for (const update of pendingUpdatesRef.current) {
-          fallbackValue = typeof update === "function"
-            ? (update as (previous: T) => T)(fallbackValue)
-            : update;
-        }
-        pendingUpdatesRef.current = [];
-        latestStateRef.current = fallbackValue;
-        lastPersistedRef.current = defaultValueRef.current;
-        hydratedRef.current = true;
-        setState(fallbackValue);
+        // Keep edits in memory, but never overwrite fields we could not read.
+        if (!cancelled) pendingUpdatesRef.current = null;
+        return;
       }
+
+      const persistedValue = resolveInitialValue(storedValue, defaults);
+      let nextValue = persistedValue;
+      for (const update of updates) {
+        nextValue = typeof update === "function"
+          ? (update as (previous: T) => T)(nextValue)
+          : update;
+      }
+      if (pending && updates.length) pending.retry = isEqualValue(pending.value, nextValue);
+      if (cancelled) {
+        if (!updates.length) return;
+        // Merge restored fields into this preview only while it still belongs to this screen.
+        if (draftPreviews.get(storageKey) === latestStateRef.current) draftPreviews.set(storageKey, nextValue);
+        if (!isEqualValue(nextValue, persistedValue)) enqueuePersist(storageKey, nextValue);
+        return;
+      }
+      if (updates.length || needsMigration) draftPreviews.set(storageKey, nextValue);
+      else if (!pending) draftPreviews.delete(storageKey);
+      updates.length = 0;
+      pendingUpdatesRef.current = null;
+      latestStateRef.current = nextValue;
+      lastSubmittedRef.current = pending ?? { value: needsMigration ? undefined : persistedValue };
+      loaded = true;
+      setLoadedKey(storageKey);
+      setState(nextValue);
     };
 
-    void loadPersistedState();
-
+    const load = loadPersistedState();
     return () => {
       cancelled = true;
+      if (loaded) {
+        if (hasChanges(storageKey)) enqueuePersist(storageKey, latestStateRef.current);
+        return;
+      }
+      if (!updates.length) return;
+      finishingLoads.set(storageKey, load);
+      void load.finally(() => {
+        if (finishingLoads.get(storageKey) === load) finishingLoads.delete(storageKey);
+      });
     };
-  }, [enabled, persist, storageKey]);
+  }, [deviceId, enabled, enqueuePersist, hasChanges, legacyState?.namespace, persist, storageKey]);
 
   useEffect(() => {
-    if (!enabled || !persist || !hydratedRef.current) return undefined;
-    if (isEqualValue(latestStateRef.current, lastPersistedRef.current)) {
-      return undefined;
-    }
+    if (!enabled || !persist || loadedKey !== storageKey) return;
+    if (!hasChanges(storageKey)) return;
 
     const timeoutId = window.setTimeout(() => {
       const valueToPersist = latestStateRef.current;
@@ -165,30 +220,23 @@ export const usePersistedDeviceControlState = <T,>(
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [debounceMs, enabled, enqueuePersist, persist, state, storageKey]);
-
-  useEffect(() => {
-    const keyAtMount = storageKey;
-    return () => {
-      if (!enabled || !persist || !hydratedRef.current) return;
-      if (isEqualValue(latestStateRef.current, lastPersistedRef.current)) return;
-      const valueToPersist = latestStateRef.current;
-      enqueuePersist(keyAtMount, valueToPersist);
-    };
-  }, [enabled, enqueuePersist, persist, storageKey]);
+  }, [debounceMs, enabled, enqueuePersist, hasChanges, loadedKey, persist, state, storageKey]);
 
   const updateState = useCallback<Dispatch<SetStateAction<T>>>((update) => {
-    if (!hydratedRef.current) {
-      pendingUpdatesRef.current.push(update);
+    pendingUpdatesRef.current?.push(update);
+    const nextValue = typeof update === "function"
+      ? (update as (previous: T) => T)(latestStateRef.current)
+      : update;
+    const pending = pendingDrafts.get(storageKey);
+    // A new edit may deliberately select a value whose last write failed.
+    if (lastSubmittedRef.current.failed) lastSubmittedRef.current = { value: undefined };
+    if (enabled && persist) {
+      draftPreviews.set(storageKey, nextValue);
+      if (pending) pending.retry = isEqualValue(pending.value, nextValue);
     }
-    setState((current) => {
-      const nextValue = typeof update === "function"
-        ? (update as (previous: T) => T)(current)
-        : update;
-      latestStateRef.current = nextValue;
-      return nextValue;
-    });
-  }, []);
+    latestStateRef.current = nextValue;
+    setState(nextValue);
+  }, [enabled, persist, storageKey]);
 
   return [state, updateState] as const;
 };
