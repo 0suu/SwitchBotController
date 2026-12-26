@@ -51,7 +51,8 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
     (deviceDetails as any).enableCloudService !== false;
   const waitingForStatus = canFetchStatus && isTokenValid && !status && !isLoadingStatus;
   const statusError = statusMetadata?.lastError ||
-    (canFetchStatus && !isLoadingStatus && retryAt > Date.now() ? API_RATE_LIMIT_ERROR : null);
+    (waitingForStatus && retryAt > Date.now() ? API_RATE_LIMIT_ERROR : null);
+  const deferredEntry = useRef<{ until: number; metadata: typeof statusMetadata } | null>(null);
   const showLoading = isLoadingStatus || (waitingForStatus && polling && !statusError);
   const [confirmationPreference, setConfirmationPreference] = useState<{
     deviceId: string | null;
@@ -76,29 +77,37 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
       // Leave queued requests to the poll, but refresh already processed devices on entry.
       const queued = !devices.pollingRetryAt && devices.pollRequestId !== null &&
         devices.deviceStatusMetadata[deviceId]?.completedPollId !== devices.pollRequestId;
-      if (!queued && !devices.statusRequestIds[deviceId] && Date.now() >= devices.pollingRetryAt) {
-        dispatch(fetchDeviceStatus(deviceId));
+      if (!queued && !devices.statusRequestIds[deviceId]) {
+        if (Date.now() < devices.pollingRetryAt) {
+          deferredEntry.current = { until: devices.pollingRetryAt, metadata: devices.deviceStatusMetadata[deviceId] };
+        } else {
+          dispatch(fetchDeviceStatus(deviceId));
+        }
       }
       dispatch(clearDeviceCommandError(deviceId));
     }
     return () => {
+      deferredEntry.current = null;
       if (deviceId) dispatch(clearDeviceCommandError(deviceId));
     };
   }, [dispatch, deviceId, isTokenValid, canFetchStatus, store]);
 
   useEffect(() => {
     const delay = retryAt - Date.now();
-    if (!deviceId || !canFetchStatus || !isTokenValid || delay <= 0) return;
-    const previous = store.getState().devices.deviceStatuses[deviceId];
+    if (!deviceId || !canFetchStatus || !isTokenValid || isLoadingStatus || delay <= 0) return;
+    // Only resume this device's deferred request. A different device can hit 429 after ours succeeds.
+    const deferred = deferredEntry.current;
+    if (statusError !== API_RATE_LIMIT_ERROR &&
+        !(deferred?.until === retryAt && deferred.metadata === statusMetadata)) return;
     const timer = window.setTimeout(() => {
       const devices = store.getState().devices;
       if (devices.pollingRetryAt === retryAt && !devices.statusRequestIds[deviceId] &&
-          devices.deviceStatuses[deviceId] === previous) {
+          devices.deviceStatusMetadata[deviceId] === statusMetadata) {
         dispatch(fetchDeviceStatus(deviceId));
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [deviceId, dispatch, retryAt, store, canFetchStatus, isTokenValid]);
+  }, [deviceId, dispatch, retryAt, store, canFetchStatus, isTokenValid, isLoadingStatus, statusError, statusMetadata]);
 
   useEffect(() => {
     let isActive = true;

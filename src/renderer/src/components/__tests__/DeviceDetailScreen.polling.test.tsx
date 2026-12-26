@@ -16,6 +16,8 @@ import settingsReducer from "../../store/slices/settingsSlice";
 import scenesReducer from "../../store/slices/sceneSlice";
 import { sessionChanged } from "../../store/session";
 
+afterEach(() => { jest.useRealTimers(); });
+
 const meter = (deviceId: string): AnyDevice => ({
   deviceId,
   deviceName: deviceId,
@@ -130,7 +132,34 @@ it.each([true, false])("defers a detail refresh until the limit expires (cached 
   expect(getDeviceStatus).toHaveBeenCalledTimes(1);
   expect(getDeviceStatus).toHaveBeenCalledWith(id);
   expect(screen.queryByText(/API rate limit reached/)).toBeNull();
-  jest.useRealTimers();
+});
+
+it.each([true, false])("does not flag or retry a successful detail request after another device hits 429 (manual %s)", async manual => {
+  jest.useFakeTimers();
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  const poll = store.dispatch(pollAllDeviceStatuses());
+  render(<Provider store={store}><DeviceDetailScreen deviceId="b" onBack={jest.fn()} /></Provider>);
+  const finish = (id: string, temperature: number) =>
+    pendingReplies.get(id)!({ success: true, data: { statusCode: 100, body: meterStatus(id, temperature) } });
+  await act(async () => {
+    finish("b", 19.2);
+    await jest.advanceTimersByTimeAsync(0);
+    pendingReplies.get("a")!({ success: false, status: 429, error: "Rate limited" });
+    finish("c", 20);
+    finish("d", 21);
+    await poll;
+  });
+  if (manual) {
+    fireEvent.click(screen.getByRole("button", { name: "Refresh Status" }));
+    await act(async () => { finish("b", 21.7); });
+  }
+  const value = manual ? "21.7°C" : "19.2°C";
+  expect(screen.getByText(value)).toBeInTheDocument();
+  const warning = screen.queryByText(/API rate limit reached/);
+  await act(() => jest.advanceTimersByTimeAsync(30_000));
+  expect(getDeviceStatus.mock.calls.filter(([id]) => id === "b")).toHaveLength(manual ? 2 : 1);
+  expect(warning).toBeNull();
+  expect(screen.queryByText(/API rate limit reached/)).toBeNull();
 });
 
 it("refreshes a queued device opened after backoff even when a worker has not finished", async () => {
@@ -149,7 +178,6 @@ it("refreshes a queued device opened after backoff even when a worker has not fi
   });
   expect(screen.getByText("20.8°C")).toBeInTheDocument();
   expect(screen.queryByText(/API rate limit reached/)).toBeNull();
-  jest.useRealTimers();
 });
 
 it("keeps the last status visible and allows one manual refresh while the device is queued by a poll", async () => {
