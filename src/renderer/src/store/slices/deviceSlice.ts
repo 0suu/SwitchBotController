@@ -208,6 +208,10 @@ export const pollAllDeviceStatuses = createAsyncThunk(
     if (!deviceState.devices || deviceState.devices.length === 0) {
       return rejectWithValue("No devices to poll.");
     }
+    // A detail retry may still be in flight. Keep one worker even when manual requests
+    // occupy all slots so the remaining targets are never dropped.
+    const active = Object.keys(deviceState.statusRequestIds).length;
+    const workers = Math.max(1, MAX_CONCURRENT_STATUS_REQUESTS - active);
     let targets = selectPollTargets(state);
     let nextIndex = 0;
     const worker = async () => {
@@ -244,7 +248,7 @@ export const pollAllDeviceStatuses = createAsyncThunk(
     // Check the targets and close the batch in the same turn.
     while (true) {
       await Promise.all(
-        Array.from({ length: Math.min(MAX_CONCURRENT_STATUS_REQUESTS, targets.length) }, () => worker())
+        Array.from({ length: Math.min(workers, targets.length) }, () => worker())
       );
       const latest = getState() as RootState;
       if (latest.devices.pollRequestId !== requestId) return;

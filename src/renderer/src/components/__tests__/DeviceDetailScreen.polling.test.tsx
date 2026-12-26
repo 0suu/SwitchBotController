@@ -250,3 +250,36 @@ it("keeps the last status visible and allows one manual refresh while the device
   expect(screen.getByText("24.1°C")).toBeInTheDocument();
   expect(screen.queryByText("Loading status...")).not.toBeInTheDocument();
 });
+
+it("counts a pending rate-limit retry toward the next poll's three concurrent requests", async () => {
+  jest.useFakeTimers();
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  const success = (id: string) => pendingReplies.get(id)!({
+    success: true, data: { statusCode: 100, body: meterStatus(id, 23) },
+  });
+  render(<Provider store={store}><DeviceDetailScreen deviceId="d" onBack={jest.fn()} /></Provider>);
+  await act(async () => { success("d"); });
+
+  await act(async () => {
+    const poll = store.dispatch(pollAllDeviceStatuses());
+    await jest.advanceTimersByTimeAsync(14_000);
+    for (const id of ["a", "b", "c"]) success(id);
+    await jest.advanceTimersByTimeAsync(14_000);
+    pendingReplies.get("d")!({ success: false, status: 429, error: "Rate limited" });
+    await poll;
+  });
+  await act(() => jest.advanceTimersByTimeAsync(32_000));
+  expect(Object.keys(store.getState().devices.statusRequestIds)).toEqual(["d"]);
+  getDeviceStatus.mockClear();
+  await act(async () => {
+    const next = store.dispatch(pollAllDeviceStatuses());
+    expect(Object.keys(store.getState().devices.statusRequestIds)).toHaveLength(3);
+    success("d");
+    success("a");
+    success("b");
+    await jest.advanceTimersByTimeAsync(1);
+    success("c");
+    await next;
+  });
+  expect(getDeviceStatus.mock.calls.map(([id]) => id)).toEqual(["a", "b", "c"]);
+});
