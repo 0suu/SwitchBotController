@@ -10,9 +10,11 @@ import { supportsDeviceStatus } from "../../deviceDefinitions";
 import { getPollTargets } from "../../devicePolling";
 
 const MAX_CONCURRENT_STATUS_REQUESTS = 3;
+export const API_RATE_LIMIT_ERROR = "API rate limit reached";
 
 export interface DeviceStatusMetadata {
   lastFetched: number | null;
+  completedPollId?: string | null;
   lastError: string | null;
 }
 
@@ -82,11 +84,12 @@ function finishStatus(state: DeviceState, requestId: string, sessionGeneration: 
   delete state.statusRequestIds[deviceId];
   if (status) {
     state.deviceStatuses[deviceId] = status;
-    state.deviceStatusMetadata[deviceId] = { lastFetched: Date.now(), lastError: null };
+    state.deviceStatusMetadata[deviceId] = { lastFetched: Date.now(), lastError: null, completedPollId: state.pollRequestId };
   } else if (error) {
     state.deviceStatusMetadata[deviceId] = {
       lastFetched: state.deviceStatusMetadata[deviceId]?.lastFetched ?? null,
       lastError: error,
+      completedPollId: state.pollRequestId,
     };
   }
 }
@@ -205,31 +208,55 @@ export const pollAllDeviceStatuses = createAsyncThunk(
     if (!deviceState.devices || deviceState.devices.length === 0) {
       return rejectWithValue("No devices to poll.");
     }
-    const targets = selectPollTargets(state);
-    dispatch(beginPolledStatusRequest({ requestId, deviceIds: targets.map((device) => device.deviceId) }));
-    let rateLimited = false;
+    // A detail retry may still be in flight. Keep one worker even when manual requests
+    // occupy all slots so the remaining targets are never dropped.
+    const active = Object.keys(deviceState.statusRequestIds).length;
+    const workers = Math.max(1, MAX_CONCURRENT_STATUS_REQUESTS - active);
+    let targets = selectPollTargets(state);
     let nextIndex = 0;
     const worker = async () => {
-      while (!rateLimited && nextIndex < targets.length) {
-        const currentState = (getState() as RootState).devices;
-        if (currentState.sessionGeneration !== sessionGeneration || currentState.pollRequestId !== requestId) return;
+      while (true) {
+        const latest = getState() as RootState;
+        const current = latest.devices;
+        if (current.pollRequestId !== requestId || current.pollingRetryAt) return;
+
+        // A list refresh may add or remove devices while other workers are awaiting replies.
+        const updatedTargets = selectPollTargets(latest);
+        if (updatedTargets !== targets) {
+          targets = updatedTargets;
+          nextIndex = 0;
+        }
         const device = targets[nextIndex++];
+        if (!device) return;
+        const { deviceId } = device;
+        // This also covers a manual refresh while the device was queued.
+        if (current.statusRequestIds[deviceId] ||
+            current.deviceStatusMetadata[deviceId]?.completedPollId === requestId) continue;
+
+        dispatch(beginPolledStatusRequest({ requestId, deviceId }));
         try {
-          const status = await switchBotApi.getDeviceStatus(device.deviceId);
-          const result = { deviceId: device.deviceId, status };
-          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
+          const status = await switchBotApi.getDeviceStatus(deviceId);
+          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result: { deviceId, status } }));
         } catch (error: any) {
-          if (error instanceof SwitchBotError && error.status === 429) rateLimited = true;
-          const result = { deviceId: device.deviceId, error: error.message || "Polling failed" };
+          const limited = error instanceof SwitchBotError && error.status === 429;
+          const result = { deviceId, error: limited ? API_RATE_LIMIT_ERROR : error.message || "Polling failed" };
           dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
         }
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(MAX_CONCURRENT_STATUS_REQUESTS, targets.length) }, () => worker())
-    );
-
-    return { sessionGeneration, rateLimited };
+    // A list refresh can land after the last worker exits, before Promise.all resumes.
+    // Check the targets and close the batch in the same turn.
+    while (true) {
+      await Promise.all(
+        Array.from({ length: Math.min(workers, targets.length) }, () => worker())
+      );
+      const latest = getState() as RootState;
+      if (latest.devices.pollRequestId !== requestId) return;
+      if (latest.devices.pollingRetryAt || selectPollTargets(latest) === targets) break;
+      targets = selectPollTargets(latest);
+      nextIndex = 0;
+    }
+    dispatch(endStatusPoll(requestId));
   },
   {
     condition: (_, { getState }) => {
@@ -243,18 +270,37 @@ export const deviceSlice = createSlice({
   name: "devices",
   initialState,
   reducers: {
-    beginPolledStatusRequest: (state, action: PayloadAction<{ requestId: string; deviceIds: string[] }>) => {
-      if (state.pollRequestId !== action.payload.requestId) return;
-      action.payload.deviceIds.forEach((deviceId) => {
-        beginStatus(state, deviceId, action.payload.requestId);
-      });
+    beginPolledStatusRequest: (state, { payload }: PayloadAction<{ requestId: string; deviceId: string }>) => {
+      if (state.pollRequestId === payload.requestId) beginStatus(state, payload.deviceId, payload.requestId);
     },
     completePolledStatusRequest: (
       state,
       action: PayloadAction<{ requestId: string; sessionGeneration: number; result: StatusResult }>
     ) => {
       const { requestId, sessionGeneration, result } = action.payload;
+      if (state.pollRequestId !== requestId || state.sessionGeneration !== sessionGeneration) return;
+      if (result.error === API_RATE_LIMIT_ERROR && !state.pollingRetryAt) {
+        state.pollRateLimitAttempts = Math.min(6, state.pollRateLimitAttempts + 1);
+        const backoffMs = Math.min(15 * 60_000, 30_000 * 2 ** (state.pollRateLimitAttempts - 1));
+        state.pollingRetryAt = Date.now() + backoffMs;
+      }
       finishStatus(state, requestId, sessionGeneration, result);
+    },
+    endStatusPoll: (state, { payload: requestId }: PayloadAction<string>) => {
+      if (state.pollRequestId !== requestId) return;
+      if (state.pollingRetryAt) {
+        for (const { deviceId } of getPollTargets(state.devices)) {
+          const previous = state.deviceStatusMetadata[deviceId];
+          if (state.statusRequestIds[deviceId] || previous?.completedPollId === requestId) continue;
+          state.deviceStatusMetadata[deviceId] = {
+            lastFetched: previous?.lastFetched ?? null,
+            lastError: API_RATE_LIMIT_ERROR,
+          };
+        }
+      } else {
+        state.pollRateLimitAttempts = 0;
+      }
+      finishPoll(state, requestId);
     },
     setError: (state, action: PayloadAction<string | null>) => {
       state.error = action.payload;
@@ -319,22 +365,8 @@ export const deviceSlice = createSlice({
     builder
       .addCase(pollAllDeviceStatuses.pending, (state, action) => {
         state.pollRequestId = action.meta.requestId;
+        state.pollingRetryAt = 0;
       })
-      .addCase(
-        pollAllDeviceStatuses.fulfilled,
-        (state, action) => {
-          if (action.payload.sessionGeneration !== state.sessionGeneration || state.pollRequestId !== action.meta.requestId) return;
-          finishPoll(state, action.meta.requestId);
-          if (action.payload.rateLimited) {
-            state.pollRateLimitAttempts = Math.min(6, state.pollRateLimitAttempts + 1);
-            const backoffMs = Math.min(15 * 60_000, 30_000 * 2 ** (state.pollRateLimitAttempts - 1));
-            state.pollingRetryAt = Date.now() + backoffMs;
-          } else {
-            state.pollRateLimitAttempts = 0;
-            state.pollingRetryAt = 0;
-          }
-        }
-      )
       .addCase(pollAllDeviceStatuses.rejected, (state, action) => {
         if (state.pollRequestId === action.meta.requestId) finishPoll(state, action.meta.requestId);
       })
@@ -362,6 +394,7 @@ export const {
   setDeviceOrder,
   beginPolledStatusRequest,
   completePolledStatusRequest,
+  endStatusPoll,
 } = deviceSlice.actions;
 export const selectAllDevices = (state: RootState) => state.devices.devices;
 export const selectPollTargets = createSelector([selectAllDevices], getPollTargets);

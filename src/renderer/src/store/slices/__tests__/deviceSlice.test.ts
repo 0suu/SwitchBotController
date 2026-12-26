@@ -2,6 +2,8 @@ import { AnyDevice, DeviceStatusResponseBody } from "../../../../../api/types";
 import { sessionChanged } from "../../session";
 import { configureStore } from "@reduxjs/toolkit";
 import deviceReducer, {
+  API_RATE_LIMIT_ERROR,
+  endStatusPoll,
   beginPolledStatusRequest,
   completePolledStatusRequest,
   fetchDeviceStatus,
@@ -49,6 +51,36 @@ describe("device status state", () => {
     expect(state.deviceStatuses.a?.temperature).toBe(21);
   });
 
+  it("includes a list refresh queued immediately after the last poll response", async () => {
+    const { store, polling, refresh, reply, requests } = startPoll(["a"]);
+    const unsubscribe = store.subscribe(() => {
+      if (!store.getState().devices.deviceStatuses.a) return;
+      unsubscribe();
+      queueMicrotask(() => refresh(["a", "b"]));
+    });
+    reply("a");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests()).toEqual(["a", "b"]);
+    reply("b", 23);
+    await polling;
+    expect(store.getState().devices.deviceStatuses.b?.temperature).toBe(23);
+  });
+
+  it("keeps the result of a returning device, whether queued or in flight", async () => {
+    const { store, polling, refresh, reply, requests } = startPoll(["a", "b", "c", "d"]);
+    refresh(["b", "c"]);
+    refresh(["a", "b", "c", "d"]);
+    reply("a", 24);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests()).toEqual(["a", "b", "c", "d"]);
+    reply("b");
+    reply("c");
+    reply("d", 27);
+    await polling;
+    expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(24);
+    expect(store.getState().devices.deviceStatuses.d?.temperature).toBe(27);
+  });
+
   it("drops an older response after a newer request for the same device", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, fetchDeviceStatus.pending("old-request", "a"));
@@ -93,54 +125,122 @@ describe("device status state", () => {
   it("applies only the poll generation that still owns each device request", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, pollAllDeviceStatuses.pending("poll-1", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "poll-1", deviceIds: ["a"] }));
+    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "poll-1", deviceId: "a" }));
     state = deviceReducer(state, fetchDeviceStatus.pending("manual", "a"));
     state = deviceReducer(state, completePolledStatusRequest({
       requestId: "poll-1",
       sessionGeneration: 1,
       result: { deviceId: "a", status: status("a", 15) },
     }));
-    state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 1, rateLimited: false },
-      "poll-1",
-      undefined
-    ));
+    state = deviceReducer(state, endStatusPoll("poll-1"));
 
     expect(state.statusRequestIds.a).toBe("manual");
     expect(state.deviceStatuses.a).toBeUndefined();
   });
 
+  it("does not mark a successful manual request as skipped when a limited poll closes", () => {
+    let state = deviceReducer(undefined, setDevices([device("a"), device("b")]));
+    state = deviceReducer(state, pollAllDeviceStatuses.pending("batch", undefined));
+    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "batch", deviceId: "a" }));
+    state = deviceReducer(state, completePolledStatusRequest({
+      requestId: "batch", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+    }));
+    state = deviceReducer(state, fetchDeviceStatus.pending("manual", "b"));
+    state = deviceReducer(state, fetchDeviceStatus.fulfilled(
+      { deviceId: "b", status: status("b", 21), sessionGeneration: 1 }, "manual", "b"
+    ));
+    state = deviceReducer(state, endStatusPoll("batch"));
+    expect(state.deviceStatuses.b?.temperature).toBe(21);
+    expect(state.deviceStatusMetadata.b?.lastError).toBeNull();
+  });
+
   it("backs off after a rate limit response and resets the delay after a healthy poll", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, pollAllDeviceStatuses.pending("limited", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "limited", deviceIds: ["a"] }));
+    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "limited", deviceId: "a" }));
     state = deviceReducer(state, completePolledStatusRequest({
       requestId: "limited",
       sessionGeneration: 1,
-      result: { deviceId: "a", error: "rate limited" },
+      result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
     }));
-    state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 1, rateLimited: true },
-      "limited",
-      undefined
-    ));
+    state = deviceReducer(state, endStatusPoll("limited"));
     expect(state.pollRateLimitAttempts).toBe(1);
     expect(state.pollingRetryAt).toBeGreaterThan(Date.now());
 
     state = deviceReducer(state, pollAllDeviceStatuses.pending("healthy", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "healthy", deviceIds: ["a"] }));
+    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "healthy", deviceId: "a" }));
     state = deviceReducer(state, completePolledStatusRequest({
       requestId: "healthy",
       sessionGeneration: 1,
       result: { deviceId: "a", status: status("a", 20) },
     }));
-    state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 1, rateLimited: false },
-      "healthy",
-      undefined
-    ));
+    state = deviceReducer(state, endStatusPoll("healthy"));
     expect(state.pollRateLimitAttempts).toBe(0);
     expect(state.pollingRetryAt).toBe(0);
+  });
+
+  function startPoll(ids: string[]) {
+    const replies = new Map<string, (value: unknown) => void>();
+    const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    getStatus.mockClear().mockImplementation((id: string) => new Promise(resolve => replies.set(id, resolve)));
+    const store = configureStore({
+      reducer: { devices: deviceReducer, settings: () => ({ isTokenValidated: true }) },
+    });
+    store.dispatch(setDevices(ids.map(id => device(id))));
+    return {
+      store,
+      polling: store.dispatch(pollAllDeviceStatuses()),
+      requests: () => getStatus.mock.calls.map(([id]) => id),
+      reply(id: string, temperature = 20) {
+        replies.get(id)!({ success: true, data: { statusCode: 100, body: status(id, temperature) } });
+      },
+      refresh(next: string[]) {
+        store.dispatch(fetchDevices.pending("refresh", undefined));
+        store.dispatch(fetchDevices.fulfilled({
+          devices: next.map(id => device(id)), sessionGeneration: store.getState().devices.sessionGeneration,
+        }, "refresh", undefined));
+      },
+    };
+  }
+
+  it("polls only the added device when a list refresh overlaps an existing request", async () => {
+    const { store, polling, refresh, reply, requests } = startPoll(["a"]);
+    refresh(["a", "b"]);
+    reply("a");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests()).toEqual(["a", "b"]);
+    reply("b", 25);
+    await polling;
+    expect(store.getState().devices.deviceStatuses.b?.temperature).toBe(25);
+    expect(store.getState().devices.statusRequestIds).toEqual({});
+  });
+
+  it("only marks in-flight devices as loading and skips a removed device in the queue", async () => {
+    const { store, polling, refresh, reply, requests } = startPoll(["a", "b", "c", "d", "e"]);
+    expect(Object.keys(store.getState().devices.statusRequestIds)).toEqual(["a", "b", "c"]);
+    refresh(["a", "b", "c", "e"]);
+    reply("b");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests()).toEqual(["a", "b", "c", "e"]);
+    expect(store.getState().devices.statusRequestIds.e).toBeDefined();
+    reply("e");
+    reply("a");
+    reply("c");
+    await polling;
+    expect(store.getState().devices.statusRequestIds).toEqual({});
+  });
+
+  it("does not repeat a queued device when its manual refresh completes first", async () => {
+    const { store, polling, reply, requests } = startPoll(["a", "b", "c", "d"]);
+    const manual = store.dispatch(fetchDeviceStatus("d"));
+    reply("d", 24);
+    await manual;
+    reply("a");
+    reply("b");
+    reply("c");
+    await polling;
+    expect(requests()).toEqual(["a", "b", "c", "d"]);
+    expect(store.getState().devices.deviceStatuses.d?.temperature).toBe(24);
   });
 
   it("applies each poll result immediately and stops starting queued requests after a 429", async () => {

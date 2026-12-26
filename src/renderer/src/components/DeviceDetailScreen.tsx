@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch, useSelector, useStore } from "react-redux";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
 import Button from "@mui/material/Button";
@@ -18,6 +18,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { AppDispatch, RootState } from "../store/store";
 import {
+  API_RATE_LIMIT_ERROR,
   fetchDeviceStatus,
   selectDeviceByIdFromList,
   selectDeviceStatusById,
@@ -36,16 +37,23 @@ interface DeviceDetailScreenProps {
 
 export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId, onBack }) => {
   const dispatch: AppDispatch = useDispatch();
+  const store = useStore<RootState>();
   const { t } = useTranslation();
   const deviceDetails = useSelector((state: RootState) => deviceId ? selectDeviceByIdFromList(state, deviceId) : null);
   const status = useSelector((state: RootState) => deviceId ? selectDeviceStatusById(state, deviceId) : undefined);
   const statusMetadata = useSelector((state: RootState) => deviceId ? selectDeviceStatusMetadataById(state, deviceId) : undefined);
   const isLoadingStatus = useSelector((state: RootState) => !!(deviceId && state.devices.statusRequestIds[deviceId]));
-  const statusError = statusMetadata?.lastError || null;
+  const polling = useSelector((state: RootState) => state.devices.pollRequestId !== null);
+  const retryAt = useSelector((state: RootState) => state.devices.pollingRetryAt);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const isVirtualRemote = deviceDetails ? !!(deviceDetails as any).isInfraredRemote : false;
   const canFetchStatus = !!deviceDetails && supportsDeviceStatus(deviceDetails.deviceType, isVirtualRemote) &&
     (deviceDetails as any).enableCloudService !== false;
+  const waitingForStatus = canFetchStatus && isTokenValid && !status && !isLoadingStatus;
+  const statusError = statusMetadata?.lastError ||
+    (waitingForStatus && retryAt > Date.now() ? API_RATE_LIMIT_ERROR : null);
+  const deferredEntry = useRef<{ until: number; metadata: typeof statusMetadata } | null>(null);
+  const showLoading = isLoadingStatus || (waitingForStatus && polling && !statusError);
   const [confirmationPreference, setConfirmationPreference] = useState<{
     deviceId: string | null;
     enabled: boolean;
@@ -65,13 +73,41 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
   useEffect(() => {
     if (deviceId && isTokenValid && canFetchStatus) {
-      dispatch(fetchDeviceStatus(deviceId));
+      const devices = store.getState().devices;
+      // Leave queued requests to the poll, but refresh already processed devices on entry.
+      const queued = !devices.pollingRetryAt && devices.pollRequestId !== null &&
+        devices.deviceStatusMetadata[deviceId]?.completedPollId !== devices.pollRequestId;
+      if (!queued && !devices.statusRequestIds[deviceId]) {
+        if (Date.now() < devices.pollingRetryAt) {
+          deferredEntry.current = { until: devices.pollingRetryAt, metadata: devices.deviceStatusMetadata[deviceId] };
+        } else {
+          dispatch(fetchDeviceStatus(deviceId));
+        }
+      }
       dispatch(clearDeviceCommandError(deviceId));
     }
     return () => {
+      deferredEntry.current = null;
       if (deviceId) dispatch(clearDeviceCommandError(deviceId));
     };
-  }, [dispatch, deviceId, isTokenValid, canFetchStatus]);
+  }, [dispatch, deviceId, isTokenValid, canFetchStatus, store]);
+
+  useEffect(() => {
+    const delay = retryAt - Date.now();
+    if (!deviceId || !canFetchStatus || !isTokenValid || isLoadingStatus || !retryAt) return;
+    // Only resume this device's deferred request. A different device can hit 429 after ours succeeds.
+    const deferred = deferredEntry.current;
+    const waitingOnEntry = deferred?.until === retryAt && deferred.metadata === statusMetadata;
+    if (!waitingOnEntry && (delay <= 0 || statusError !== API_RATE_LIMIT_ERROR)) return;
+    const timer = window.setTimeout(() => {
+      const devices = store.getState().devices;
+      if (devices.pollingRetryAt === retryAt && !devices.statusRequestIds[deviceId] &&
+          devices.deviceStatusMetadata[deviceId] === statusMetadata) {
+        dispatch(fetchDeviceStatus(deviceId));
+      }
+    }, Math.max(0, delay));
+    return () => window.clearTimeout(timer);
+  }, [deviceId, dispatch, retryAt, store, canFetchStatus, isTokenValid, isLoadingStatus, statusError, statusMetadata]);
 
   useEffect(() => {
     let isActive = true;
@@ -253,9 +289,9 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
         </Alert>
       )}
 
-      {!isVirtualRemote && isLoadingStatus && (
-        <Box sx={{ display: "flex", justifyContent: "center", my: 4 }}>
-          <CircularProgress />
+      {!isVirtualRemote && showLoading && (
+        <Box sx={{ display: "flex", justifyContent: "center", my: status ? 1 : 4 }}>
+          <CircularProgress size={status ? 20 : 40} />
           <Typography sx={{ ml: 2 }}>{t("Loading status...")}</Typography>
         </Box>
       )}
@@ -271,7 +307,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
         </Alert>
       )}
 
-      {canFetchStatus && !isLoadingStatus && status && (
+      {canFetchStatus && status && (
         <Grid container spacing={2}>
           {Object.entries(status).map(([key, value]) => {
             const field = fields.find(item => item.key === key);
