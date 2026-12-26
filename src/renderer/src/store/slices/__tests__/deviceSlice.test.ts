@@ -101,7 +101,7 @@ describe("device status state", () => {
       result: { deviceId: "a", status: status("a", 15) },
     }));
     state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 1, rateLimited: false },
+      { sessionGeneration: 1, rateLimited: false, skipped: [] },
       "poll-1",
       undefined
     ));
@@ -120,7 +120,7 @@ describe("device status state", () => {
       result: { deviceId: "a", error: "rate limited" },
     }));
     state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 1, rateLimited: true },
+      { sessionGeneration: 1, rateLimited: true, skipped: [] },
       "limited",
       undefined
     ));
@@ -135,7 +135,7 @@ describe("device status state", () => {
       result: { deviceId: "a", status: status("a", 20) },
     }));
     state = deviceReducer(state, pollAllDeviceStatuses.fulfilled(
-      { sessionGeneration: 1, rateLimited: false },
+      { sessionGeneration: 1, rateLimited: false, skipped: [] },
       "healthy",
       undefined
     ));

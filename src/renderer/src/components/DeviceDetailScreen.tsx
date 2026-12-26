@@ -18,6 +18,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { AppDispatch, RootState } from "../store/store";
 import {
+  API_RATE_LIMIT_ERROR,
   fetchDeviceStatus,
   selectDeviceByIdFromList,
   selectDeviceStatusById,
@@ -66,8 +67,14 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
   useEffect(() => {
     if (deviceId && isTokenValid && canFetchStatus) {
-      // A poll already includes this device list. Let the user refresh a queued device manually.
-      if (store.getState().devices.pollRequestId === null) dispatch(fetchDeviceStatus(deviceId));
+      const devices = store.getState().devices;
+      const error = devices.deviceStatusMetadata[deviceId]?.lastError;
+      // Queued devices will be polled. Retry a failed request on entry unless the API is rate limited.
+      const retry = error && error !== API_RATE_LIMIT_ERROR;
+      if (!devices.statusRequestIds[deviceId] && Date.now() >= devices.pollingRetryAt &&
+          (devices.pollRequestId === null || retry)) {
+        dispatch(fetchDeviceStatus(deviceId));
+      }
       dispatch(clearDeviceCommandError(deviceId));
     }
     return () => {

@@ -26,7 +26,7 @@ const meterStatus = (deviceId: string, temperature: number): DeviceStatusRespons
   temperature,
 });
 
-it("keeps the last status visible and allows one manual refresh while the device is queued by a poll", async () => {
+function startPoll() {
   const pendingReplies = new Map<string, (reply: unknown) => void>();
   const getDeviceStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
   getDeviceStatus.mockReset().mockImplementation((deviceId: string) => new Promise((resolve) => {
@@ -40,6 +40,42 @@ it("keeps the last status visible and allows one manual refresh while the device
     },
   });
   store.dispatch(sessionChanged({ deviceList: ["a", "b", "c", "d"].map(meter), infraredRemoteList: [] }));
+  return { store, pendingReplies, getDeviceStatus };
+}
+
+it("retries a failed device when opening its detail while other requests are pending", async () => {
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  const poll = store.dispatch(pollAllDeviceStatuses());
+  pendingReplies.get("a")!({ success: false, error: "Temporary error" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  render(<Provider store={store}><DeviceDetailScreen deviceId="a" onBack={jest.fn()} /></Provider>);
+  expect(getDeviceStatus.mock.calls.map(([id]) => id)).toEqual(["a", "b", "c", "d", "a"]);
+  await act(async () => {
+    for (const id of ["a", "b", "c", "d"]) {
+      pendingReplies.get(id)!({ success: true, data: { statusCode: 100, body: meterStatus(id, 25.1) } });
+    }
+    await poll;
+  });
+  expect(screen.getByText("25.1°C")).toBeInTheDocument();
+});
+
+it("explains a skipped refresh without starting another request after a 429", async () => {
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  const poll = store.dispatch(pollAllDeviceStatuses());
+  render(<Provider store={store}><DeviceDetailScreen deviceId="d" onBack={jest.fn()} /></Provider>);
+  await act(async () => {
+    pendingReplies.get("a")!({ success: false, status: 429, error: "Rate limited" });
+    for (const id of ["b", "c"]) {
+      pendingReplies.get(id)!({ success: true, data: { statusCode: 100, body: meterStatus(id, 20) } });
+    }
+    await poll;
+  });
+  expect(getDeviceStatus).toHaveBeenCalledTimes(3);
+  expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
+});
+
+it("keeps the last status visible and allows one manual refresh while the device is queued by a poll", async () => {
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
   store.dispatch(fetchDeviceStatus.pending("cached-d", "d"));
   store.dispatch(fetchDeviceStatus.fulfilled(
     { deviceId: "d", status: meterStatus("d", 23.9), sessionGeneration: 1 },

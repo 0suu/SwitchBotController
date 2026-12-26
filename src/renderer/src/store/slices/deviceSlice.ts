@@ -10,6 +10,7 @@ import { supportsDeviceStatus } from "../../deviceDefinitions";
 import { getPollTargets } from "../../devicePolling";
 
 const MAX_CONCURRENT_STATUS_REQUESTS = 3;
+export const API_RATE_LIMIT_ERROR = "API rate limit reached";
 
 export interface DeviceStatusMetadata {
   lastFetched: number | null;
@@ -235,8 +236,9 @@ export const pollAllDeviceStatuses = createAsyncThunk(
           const status = await switchBotApi.getDeviceStatus(deviceId);
           dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result: { deviceId, status } }));
         } catch (error: any) {
-          if (error instanceof SwitchBotError && error.status === 429) rateLimited = true;
-          const result = { deviceId, error: error.message || "Polling failed" };
+          const limited = error instanceof SwitchBotError && error.status === 429;
+          if (limited) rateLimited = true;
+          const result = { deviceId, error: limited ? API_RATE_LIMIT_ERROR : error.message || "Polling failed" };
           dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
         }
       }
@@ -245,7 +247,12 @@ export const pollAllDeviceStatuses = createAsyncThunk(
       Array.from({ length: Math.min(MAX_CONCURRENT_STATUS_REQUESTS, targets.length) }, () => worker())
     );
 
-    return { sessionGeneration, rateLimited };
+    const latest = getState() as RootState;
+    const skipped = rateLimited ? selectPollTargets(latest)
+      .map(device => device.deviceId)
+      .filter(id => !requested.has(id) && latest.devices.deviceStatusMetadata[id] === deviceState.deviceStatusMetadata[id])
+      : [];
+    return { sessionGeneration, rateLimited, skipped };
   },
   {
     condition: (_, { getState }) => {
@@ -339,6 +346,14 @@ export const deviceSlice = createSlice({
           if (action.payload.sessionGeneration !== state.sessionGeneration || state.pollRequestId !== action.meta.requestId) return;
           finishPoll(state, action.meta.requestId);
           if (action.payload.rateLimited) {
+            for (const id of action.payload.skipped) {
+              if (!state.statusRequestIds[id]) {
+                state.deviceStatusMetadata[id] = {
+                  lastFetched: state.deviceStatusMetadata[id]?.lastFetched ?? null,
+                  lastError: API_RATE_LIMIT_ERROR,
+                };
+              }
+            }
             state.pollRateLimitAttempts = Math.min(6, state.pollRateLimitAttempts + 1);
             const backoffMs = Math.min(15 * 60_000, 30_000 * 2 ** (state.pollRateLimitAttempts - 1));
             state.pollingRetryAt = Date.now() + backoffMs;
