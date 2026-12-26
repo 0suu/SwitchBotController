@@ -5,8 +5,8 @@ const DEFAULT_DEBOUNCE_MS = 250;
 
 // A screen can remount before its predecessor's IPC write completes.
 const pendingDrafts = new Map<string, { value: unknown; done: Promise<boolean> }>();
-// Only needed if a user edited and left before the initial read finished.
-const finishingLoads = new Map<string, Promise<void>>();
+// A user can also edit and leave before the initial read finishes.
+const finishingLoads = new Map<string, { value: unknown; done: Promise<void> }>();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,13 +68,12 @@ export const usePersistedDeviceControlState = <T,>(
   legacyStateRef.current = legacyState;
   const storageKey = getDeviceControlDraftStorageKey(deviceId, namespace);
   const defaultValueRef = useRef(defaultValue);
-  const latestStateRef = useRef(defaultValue);
+  const [state, setState] = useState<T>(defaultValue);
+  const latestStateRef = useRef(state);
   const lastPersistedRef = useRef<unknown>(defaultValue);
   const hydratedRef = useRef(false);
   const storageKeyRef = useRef(storageKey);
   const pendingUpdatesRef = useRef<Array<SetStateAction<T>> | null>(null);
-  const [state, setState] = useState<T>(defaultValue);
-
   defaultValueRef.current = defaultValue;
   latestStateRef.current = state;
   storageKeyRef.current = storageKey;
@@ -84,7 +83,11 @@ export const usePersistedDeviceControlState = <T,>(
 
   const enqueuePersist = useCallback((key: string, value: T) => {
     const previous = pendingDrafts.get(key);
-    const done = (previous?.done ?? Promise.resolve()).then(() => persistDeviceControlState(key, value));
+    const done = (previous?.done ?? Promise.resolve()).then(async () => {
+      const success = await persistDeviceControlState(key, value);
+      if (success || pendingDrafts.get(key) !== pending) return success;
+      return persistDeviceControlState(key, value);
+    });
     const pending = { value, done };
     pendingDrafts.set(key, pending);
     void done.then(success => {
@@ -99,7 +102,9 @@ export const usePersistedDeviceControlState = <T,>(
     const updates: Array<SetStateAction<T>> = [];
     pendingUpdatesRef.current = enabled && persist ? updates : null;
     const defaults = defaultValueRef.current;
-    setState(defaults);
+    const preview = enabled && persist ? finishingLoads.get(storageKey)?.value ?? pendingDrafts.get(storageKey)?.value : undefined;
+    latestStateRef.current = resolveInitialValue(preview, defaults);
+    setState(latestStateRef.current);
 
     if (!enabled) return;
 
@@ -128,7 +133,7 @@ export const usePersistedDeviceControlState = <T,>(
     const migration = legacyStateRef.current;
     const loadPersistedState = async () => {
       const finishing = finishingLoads.get(storageKey);
-      if (finishing) await finishing;
+      if (finishing) await finishing.done;
       const pending = pendingDrafts.get(storageKey);
       let storedValue: unknown;
       let needsMigration = false;
@@ -178,9 +183,10 @@ export const usePersistedDeviceControlState = <T,>(
     return () => {
       cancelled = true;
       if (!updates.length) return;
-      finishingLoads.set(storageKey, load);
+      const finishing = { value: latestStateRef.current, done: load };
+      finishingLoads.set(storageKey, finishing);
       void load.finally(() => {
-        if (finishingLoads.get(storageKey) === load) finishingLoads.delete(storageKey);
+        if (finishingLoads.get(storageKey) === finishing) finishingLoads.delete(storageKey);
       });
     };
   }, [deviceId, enabled, enqueuePersist, legacyState?.namespace, persist, storageKey]);

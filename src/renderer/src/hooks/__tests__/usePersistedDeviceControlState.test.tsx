@@ -50,7 +50,9 @@ describe("usePersistedDeviceControlState", () => {
   });
 
   it("preserves edits and stored fields across a remount before the first read finishes", async () => {
-    const useDraft = () => usePersistedDeviceControlState("slow-load", "light", { color: "#ffffff", brightness: 80 });
+    const useDraft = () => usePersistedDeviceControlState("slow-load", "light", {
+      color: "#ffffff", brightness: 80, colorTemperature: 4000,
+    });
     let finishRead!: (value: unknown) => void;
     (window.electronStore.get as jest.Mock).mockImplementationOnce(() =>
       new Promise(resolve => { finishRead = resolve; })
@@ -59,13 +61,14 @@ describe("usePersistedDeviceControlState", () => {
     act(() => first.result.current[1](old => ({ ...old, color: "#123456" })));
     first.unmount();
     const second = renderHook(useDraft);
-    await act(async () => { finishRead({ color: "#ffffff", brightness: 47 }); });
-    expect(second.result.current[0]).toEqual({ color: "#123456", brightness: 47 });
+    expect(second.result.current[0].color).toBe("#123456");
+    act(() => second.result.current[1](old => ({ ...old, colorTemperature: 3500 })));
+    await act(async () => { finishRead({ color: "#ffffff", brightness: 47, colorTemperature: 5000 }); });
+    expect(second.result.current[0]).toEqual({ color: "#123456", brightness: 47, colorTemperature: 3500 });
     second.unmount();
     await act(flushMicrotasks);
-    expect(window.electronStore.set).toHaveBeenCalledTimes(1);
-    expect(window.electronStore.set).toHaveBeenCalledWith(
-      "deviceControlDrafts.slow-load.light", { color: "#123456", brightness: 47 }
+    expect(window.electronStore.set).toHaveBeenLastCalledWith(
+      "deviceControlDrafts.slow-load.light", { color: "#123456", brightness: 47, colorTemperature: 3500 }
     );
   });
 
@@ -298,6 +301,34 @@ describe("usePersistedDeviceControlState", () => {
       2,
       "deviceControlDrafts.device-revert.light",
       { color: "#ffffff" }
+    );
+  });
+
+  it("retries a reverted value once when its queued write fails after an earlier write succeeds", async () => {
+    const { result, unmount } = renderHook(() =>
+      usePersistedDeviceControlState("device-retry-latest", "light", { color: "#ffffff" })
+    );
+    await act(async () => { await flushMicrotasks(); });
+
+    let acknowledgeFirstWrite!: (value: { success: boolean }) => void;
+    (window.electronStore.set as jest.Mock)
+      .mockImplementationOnce(() => new Promise(resolve => { acknowledgeFirstWrite = resolve; }))
+      .mockResolvedValueOnce({ success: false, error: "temporary" })
+      .mockResolvedValueOnce({ success: true });
+
+    act(() => result.current[1]({ color: "#123456" }));
+    await act(async () => { jest.advanceTimersByTime(250); await flushMicrotasks(); });
+    act(() => result.current[1]({ color: "#ffffff" }));
+    await act(async () => { jest.advanceTimersByTime(250); });
+    unmount();
+
+    await act(async () => { acknowledgeFirstWrite({ success: true }); await flushMicrotasks(); });
+    expect(window.electronStore.set).toHaveBeenCalledTimes(3);
+    expect(window.electronStore.set).toHaveBeenNthCalledWith(
+      2, "deviceControlDrafts.device-retry-latest.light", { color: "#ffffff" }
+    );
+    expect(window.electronStore.set).toHaveBeenNthCalledWith(
+      3, "deviceControlDrafts.device-retry-latest.light", { color: "#ffffff" }
     );
   });
 
