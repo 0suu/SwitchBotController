@@ -568,6 +568,7 @@ const ja: Dictionary = {
   "true": "はい",
   "false": "いいえ",
   "Error": "エラー",
+  "Enter #RRGGBB or R:G:B (0–255).": "#RRGGBB または R:G:B（各0～255）で入力してください。",
   "Type": "機種",
   "Enter a color in #RRGGBB format": "色は #RRGGBB 形式で入力してください。",
   "Last update": "最終取得",

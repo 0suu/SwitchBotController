@@ -12,7 +12,7 @@ export const useDeviceType = (device: AnyDevice) => {
   const isPlug = controlFamily === "plug";
   const isCurtain = controlFamily === "curtain";
   const isLock = controlFamily === "lock";
-  const isCeilingLight = controlFamily === "ceilingLight";
+  const isCeilingLight = controlFamily === "ceilingLight" || definition?.key === "rgbicwwCeilingLight";
   const isLight = isCeilingLight || controlFamily === "lighting";
   const isHumidifier = controlFamily === "humidifier" || controlFamily === "evaporativeHumidifier";
   const isEvaporativeHumidifier = controlFamily === "evaporativeHumidifier";

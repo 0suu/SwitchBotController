@@ -118,7 +118,8 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
           return { valid: false, message: t("Enter valid JSON before sending this command.") };
         }
       }
-      return { valid: true, value: raw ?? spec.defaultValue ?? DEFAULT_PARAMETER };
+      const value = raw ?? spec.defaultValue ?? DEFAULT_PARAMETER;
+      return { valid: true, value: spec.mapValue ? spec.mapValue(value) : value };
     }
     return { valid: true, value: raw ?? DEFAULT_PARAMETER };
   };

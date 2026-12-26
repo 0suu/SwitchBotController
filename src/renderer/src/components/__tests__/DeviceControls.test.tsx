@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
+import scenes from "../../store/slices/sceneSlice";
 import { DeviceControls } from "../DeviceControls";
 import { AnyDevice } from "../../../../api/types";
 import {
@@ -54,19 +55,7 @@ describe("DeviceControls", () => {
           apiSecret: "secret",
           isTokenValidated: true,
         }),
-        scenes: () => ({
-          scenes: [],
-          isLoading: false,
-          error: null,
-          executingById: {},
-          executionErrorById: {},
-          lastFetched: null,
-          lastExecutedSceneId: null,
-          sceneOrder: [],
-          sceneOrderLoaded: false,
-          nightLightSceneMap: {},
-          nightLightScenesLoaded: false,
-        }),
+        scenes,
       },
     });
 
@@ -155,6 +144,116 @@ describe("DeviceControls", () => {
     expect(screen.queryByRole("slider", { name: "Fan speed" })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Swing" })); });
     expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: "swing" }));
+  });
+
+  it("restores the RGBICWW Ceiling Light scene controls without hiding model controls", async () => {
+    const ceiling: AnyDevice = {
+      ...mockDevice,
+      deviceId: "rgbicww-ceiling",
+      deviceType: "RGBICWW Ceiling Light",
+    };
+    const store = createTestStore();
+    (window.electronStore.set as jest.Mock).mockReset().mockResolvedValue({ success: true });
+    (window.switchBotBridge.getScenes as jest.Mock).mockResolvedValue({
+      success: true,
+      data: { statusCode: 100, body: [{ sceneId: "bedtime", sceneName: "Bedtime" }] },
+    });
+    (window.switchBotBridge.executeScene as jest.Mock).mockClear();
+
+    await act(async () => {
+      render(controls(store, ceiling));
+    });
+
+    expect(await screen.findByRole("button", { name: "Night Light" })).toBeInTheDocument();
+    const selection = screen.getByRole("combobox", { name: "Assign scene" });
+    fireEvent.mouseDown(selection);
+    fireEvent.click(await screen.findByRole("option", { name: "Bedtime" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save assignment" }));
+    expect(window.electronStore.set).toHaveBeenCalledWith("nightLightSceneAssignments", {
+      [ceiling.deviceId]: "bedtime",
+    });
+    expect(selection).toHaveTextContent("Bedtime");
+    expect(screen.getByRole("button", { name: "Turn On Main Light" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn On Color Light" })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Night Light" }));
+    });
+    await waitFor(() =>
+      expect(window.switchBotBridge.executeScene).toHaveBeenCalledWith("bedtime")
+    );
+  });
+
+  it.each([
+    ["#123456", "18:52:86"],
+    ["18:52:86", "18:52:86"],
+  ])("converts valid RGBICWW Strip Light color %s to the API value", async (input, expected) => {
+    const strip: AnyDevice = {
+      ...mockDevice,
+      deviceId: "rgbicww-strip",
+      deviceType: "RGBICWW Strip Light",
+    };
+    await act(async () => {
+      render(controls(createTestStore(), strip));
+    });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Color" }), {
+      target: { value: input },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Color" }));
+
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith({
+      deviceId: strip.deviceId,
+      command: "setColor",
+      parameter: expected,
+      commandType: COMMAND_TYPE_COMMAND,
+    });
+  });
+
+  it.each(["#12345G", "256:0:0", "1:2"])(
+    "rejects invalid RGBICWW Strip Light color %s",
+    async (input) => {
+      const strip: AnyDevice = {
+        ...mockDevice,
+        deviceId: "rgbicww-strip",
+        deviceType: "RGBICWW Strip Light",
+      };
+      await act(async () => {
+        render(controls(createTestStore(), strip));
+        await Promise.resolve();
+      });
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Color" }), {
+        target: { value: input },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Color" }));
+
+      expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+      expect(screen.getByRole("textbox", { name: "Color" })).toHaveAttribute("aria-invalid", "true");
+    }
+  );
+
+  it("converts RGBICWW Ceiling Light color input to the API value", async () => {
+    const ceiling: AnyDevice = {
+      ...mockDevice,
+      deviceId: "rgbicww-ceiling",
+      deviceType: "RGBICWW Ceiling Light",
+    };
+    await act(async () => {
+      render(controls(createTestStore(), ceiling));
+    });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Color Light RGB" }), {
+      target: { value: "#123456" },
+    });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Color Light RGB" })); });
+
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith({
+      deviceId: ceiling.deviceId,
+      command: "setColorLightRGB",
+      parameter: "18:52:86",
+      commandType: COMMAND_TYPE_COMMAND,
+    });
   });
 
   it.each(["Plug Mini (JP)", "Plug Mini"])("limits toggle to supported plugs and confirms it for %s", async model => {

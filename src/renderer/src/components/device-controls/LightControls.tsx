@@ -12,7 +12,8 @@ import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
 import { getCommandRange } from "../../deviceDefinitions";
 import { CommandSlider, rangeValue } from "./CommandSlider";
-import { hexToRgbParameter, SectionLabel } from "./utils";
+import { SectionLabel } from "./utils";
+import { hexToRgbParameter } from "../../utils/color";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 import {
@@ -48,10 +49,12 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   const dispatch: AppDispatch = useDispatch();
   const {
     isCeilingLight,
+    hasPredefinedControls,
     supportsLightToggle,
     supportsLightColor,
   } = useDeviceType(device);
 
+  const sceneOnly = isCeilingLight && !hasPredefinedControls;
   const brightnessRange = getCommandRange(device.deviceType, COMMAND_SET_BRIGHTNESS);
   const temperatureRange = getCommandRange(device.deviceType, COMMAND_SET_COLOR_TEMPERATURE);
   const isTokenValid = useSelector(selectIsTokenValidated);
@@ -60,7 +63,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
     brightness: brightnessRange?.defaultValue ?? brightnessRange?.min ?? 0,
     colorTemp: temperatureRange?.defaultValue ?? temperatureRange?.min ?? 0,
     color: "#ffffff",
-  });
+  }, { enabled: !sceneOnly });
   const { brightness, colorTemp, color } = draft;
   const rgb = hexToRgbParameter(color);
 
@@ -152,62 +155,123 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   };
   const sliderContainerSx = { width: "100%", maxWidth: maxControlWidth };
   const compactInputWidth = dense ? 220 : 260;
+  const nightLightButton = isCeilingLight && (
+    <Button
+      size="small"
+      variant="contained"
+      onClick={handleExecuteNightLightScene}
+      disabled={nightLightButtonDisabled}
+      fullWidth
+    >
+      {nightLightExecuting ? t("Executing...") : t("Night Light")}
+    </Button>
+  );
 
   return (
     <>
-      <SectionLabel label={t("Lighting")} dense={dense} />
-      <Box sx={buttonGridSx}>
-        <Button
-          size="small"
-          variant="contained"
-          onClick={() => {
-            if (isCeilingLight && brightnessRange) {
-              sendCommand(
-                COMMAND_SET_BRIGHTNESS,
-                Math.round(rangeValue(brightnessRange, brightness))
-              );
-              return;
-            }
-            sendCommand(COMMAND_TURN_ON);
-          }}
-          disabled={controlsDisabled}
-          fullWidth
-        >
-          {t("On")}
-        </Button>
-        <Button
-          size="small"
-          variant="contained"
-          color="secondary"
-          onClick={() => sendCommand(COMMAND_TURN_OFF)}
-          disabled={controlsDisabled}
-          fullWidth
-        >
-          {t("Off")}
-        </Button>
-        {supportsLightToggle && (
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => sendCommand(COMMAND_TOGGLE)}
-            disabled={controlsDisabled}
-            fullWidth
-          >
-            {t("Toggle")}
-          </Button>
-        )}
-        {isCeilingLight && (
-          <Button
-            size="small"
-            variant="contained"
-            onClick={handleExecuteNightLightScene}
-            disabled={nightLightButtonDisabled}
-            fullWidth
-          >
-            {nightLightExecuting ? t("Executing...") : t("Night Light")}
-          </Button>
-        )}
-      </Box>
+      {sceneOnly ? (
+        <Box sx={buttonGridSx}>{nightLightButton}</Box>
+      ) : (
+        <>
+          <SectionLabel label={t("Lighting")} dense={dense} />
+          <Box sx={buttonGridSx}>
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => {
+                if (isCeilingLight && brightnessRange) {
+                  sendCommand(
+                    COMMAND_SET_BRIGHTNESS,
+                    Math.round(rangeValue(brightnessRange, brightness))
+                  );
+                  return;
+                }
+                sendCommand(COMMAND_TURN_ON);
+              }}
+              disabled={controlsDisabled}
+              fullWidth
+            >
+              {t("On")}
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              color="secondary"
+              onClick={() => sendCommand(COMMAND_TURN_OFF)}
+              disabled={controlsDisabled}
+              fullWidth
+            >
+              {t("Off")}
+            </Button>
+            {supportsLightToggle && (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => sendCommand(COMMAND_TOGGLE)}
+                disabled={controlsDisabled}
+                fullWidth
+              >
+                {t("Toggle")}
+              </Button>
+            )}
+            {nightLightButton}
+          </Box>
+          {brightnessRange && (
+            <Box sx={sliderContainerSx}>
+              <CommandSlider
+                range={brightnessRange}
+                label={t("Brightness")}
+                value={brightness}
+                onChange={value => setDraft(current => ({ ...current, brightness: value }))}
+                onCommit={value => sendCommand(COMMAND_SET_BRIGHTNESS, value)}
+                disabled={controlsDisabled}
+              />
+            </Box>
+          )}
+          {temperatureRange && (
+            <Box sx={sliderContainerSx}>
+              <CommandSlider
+                range={temperatureRange}
+                label={t("Color temperature")}
+                value={colorTemp}
+                onChange={value => setDraft(current => ({ ...current, colorTemp: value }))}
+                onCommit={value => sendCommand(COMMAND_SET_COLOR_TEMPERATURE, value)}
+                disabled={controlsDisabled}
+              />
+            </Box>
+          )}
+          {supportsLightColor && (
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ width: "100%", maxWidth: maxControlWidth }}
+            >
+              <TextField
+                label={t("Color (#RRGGBB)")}
+                size="small"
+                value={color}
+                error={!rgb}
+                helperText={!rgb && t("Enter a color in #RRGGBB format")}
+                onChange={(e) =>
+                  setDraft((current) => ({ ...current, color: e.target.value }))
+                }
+                sx={{ minWidth: 0, flex: 1, maxWidth: compactInputWidth }}
+              />
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={controlsDisabled || !rgb}
+                onClick={() => {
+                  if (rgb) sendCommand(COMMAND_SET_COLOR, rgb);
+                }}
+              >
+                {t("Apply")}
+              </Button>
+            </Stack>
+          )}
+        </>
+      )}
       {isCeilingLight && (
         <Stack spacing={0.25} sx={{ width: "100%", maxWidth: maxControlWidth }}>
           {nightLightInfoText && (
@@ -225,60 +289,6 @@ export const LightControls: React.FC<DeviceControlProps> = ({
               {t(nightLightExecutionError)}
             </Typography>
           )}
-        </Stack>
-      )}
-      {brightnessRange && (
-        <Box sx={sliderContainerSx}>
-          <CommandSlider
-            range={brightnessRange}
-            label={t("Brightness")}
-            value={brightness}
-            onChange={value => setDraft(current => ({ ...current, brightness: value }))}
-            onCommit={value => sendCommand(COMMAND_SET_BRIGHTNESS, value)}
-            disabled={controlsDisabled}
-          />
-        </Box>
-      )}
-      {temperatureRange && (
-        <Box sx={sliderContainerSx}>
-          <CommandSlider
-            range={temperatureRange}
-            label={t("Color temperature")}
-            value={colorTemp}
-            onChange={value => setDraft(current => ({ ...current, colorTemp: value }))}
-            onCommit={value => sendCommand(COMMAND_SET_COLOR_TEMPERATURE, value)}
-            disabled={controlsDisabled}
-          />
-        </Box>
-      )}
-      {supportsLightColor && (
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          sx={{ width: "100%", maxWidth: maxControlWidth }}
-        >
-          <TextField
-            label={t("Color (#RRGGBB)")}
-            size="small"
-            value={color}
-            error={!rgb}
-            helperText={!rgb && t("Enter a color in #RRGGBB format")}
-            onChange={(e) =>
-              setDraft((current) => ({ ...current, color: e.target.value }))
-            }
-            sx={{ minWidth: 0, flex: 1, maxWidth: compactInputWidth }}
-          />
-          <Button
-            size="small"
-            variant="outlined"
-            disabled={controlsDisabled || !rgb}
-            onClick={() => {
-              if (rgb) sendCommand(COMMAND_SET_COLOR, rgb);
-            }}
-          >
-            {t("Apply")}
-          </Button>
         </Stack>
       )}
       {isCeilingLight && !dense && (
