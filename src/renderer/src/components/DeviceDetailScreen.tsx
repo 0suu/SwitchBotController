@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch, useSelector, useStore } from "react-redux";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
 import Button from "@mui/material/Button";
@@ -36,6 +36,7 @@ interface DeviceDetailScreenProps {
 
 export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId, onBack }) => {
   const dispatch: AppDispatch = useDispatch();
+  const store = useStore<RootState>();
   const { t } = useTranslation();
   const deviceDetails = useSelector((state: RootState) => deviceId ? selectDeviceByIdFromList(state, deviceId) : null);
   const status = useSelector((state: RootState) => deviceId ? selectDeviceStatusById(state, deviceId) : undefined);
@@ -65,13 +66,14 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
   useEffect(() => {
     if (deviceId && isTokenValid && canFetchStatus) {
-      dispatch(fetchDeviceStatus(deviceId));
+      // A poll already includes this device list. Let the user refresh a queued device manually.
+      if (store.getState().devices.pollRequestId === null) dispatch(fetchDeviceStatus(deviceId));
       dispatch(clearDeviceCommandError(deviceId));
     }
     return () => {
       if (deviceId) dispatch(clearDeviceCommandError(deviceId));
     };
-  }, [dispatch, deviceId, isTokenValid, canFetchStatus]);
+  }, [dispatch, deviceId, isTokenValid, canFetchStatus, store]);
 
   useEffect(() => {
     let isActive = true;
@@ -254,8 +256,8 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
       )}
 
       {!isVirtualRemote && isLoadingStatus && (
-        <Box sx={{ display: "flex", justifyContent: "center", my: 4 }}>
-          <CircularProgress />
+        <Box sx={{ display: "flex", justifyContent: "center", my: status ? 1 : 4 }}>
+          <CircularProgress size={status ? 20 : 40} />
           <Typography sx={{ ml: 2 }}>{t("Loading status...")}</Typography>
         </Box>
       )}
@@ -271,7 +273,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
         </Alert>
       )}
 
-      {canFetchStatus && !isLoadingStatus && status && (
+      {canFetchStatus && status && (
         <Grid container spacing={2}>
           {Object.entries(status).map(([key, value]) => {
             const field = fields.find(item => item.key === key);

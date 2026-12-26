@@ -205,22 +205,38 @@ export const pollAllDeviceStatuses = createAsyncThunk(
     if (!deviceState.devices || deviceState.devices.length === 0) {
       return rejectWithValue("No devices to poll.");
     }
-    const targets = selectPollTargets(state);
-    dispatch(beginPolledStatusRequest({ requestId, deviceIds: targets.map((device) => device.deviceId) }));
+    let targets = selectPollTargets(state);
+    const requested = new Set<string>();
     let rateLimited = false;
     let nextIndex = 0;
     const worker = async () => {
-      while (!rateLimited && nextIndex < targets.length) {
-        const currentState = (getState() as RootState).devices;
-        if (currentState.sessionGeneration !== sessionGeneration || currentState.pollRequestId !== requestId) return;
+      while (!rateLimited) {
+        const latest = getState() as RootState;
+        const current = latest.devices;
+        if (current.sessionGeneration !== sessionGeneration || current.pollRequestId !== requestId) return;
+
+        // A list refresh may add or remove devices while other workers are awaiting replies.
+        const updatedTargets = selectPollTargets(latest);
+        if (updatedTargets !== targets) {
+          targets = updatedTargets;
+          nextIndex = 0;
+        }
         const device = targets[nextIndex++];
+        if (!device) return;
+        const { deviceId } = device;
+        if (requested.has(deviceId)) continue;
+        requested.add(deviceId);
+        // A manual refresh may have started or finished while this device was queued.
+        if (current.statusRequestIds[deviceId] ||
+            current.deviceStatuses[deviceId] !== deviceState.deviceStatuses[deviceId]) continue;
+
+        dispatch(beginPolledStatusRequest({ requestId, deviceId }));
         try {
-          const status = await switchBotApi.getDeviceStatus(device.deviceId);
-          const result = { deviceId: device.deviceId, status };
-          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
+          const status = await switchBotApi.getDeviceStatus(deviceId);
+          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result: { deviceId, status } }));
         } catch (error: any) {
           if (error instanceof SwitchBotError && error.status === 429) rateLimited = true;
-          const result = { deviceId: device.deviceId, error: error.message || "Polling failed" };
+          const result = { deviceId, error: error.message || "Polling failed" };
           dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
         }
       }
@@ -243,11 +259,8 @@ export const deviceSlice = createSlice({
   name: "devices",
   initialState,
   reducers: {
-    beginPolledStatusRequest: (state, action: PayloadAction<{ requestId: string; deviceIds: string[] }>) => {
-      if (state.pollRequestId !== action.payload.requestId) return;
-      action.payload.deviceIds.forEach((deviceId) => {
-        beginStatus(state, deviceId, action.payload.requestId);
-      });
+    beginPolledStatusRequest: (state, { payload }: PayloadAction<{ requestId: string; deviceId: string }>) => {
+      if (state.pollRequestId === payload.requestId) beginStatus(state, payload.deviceId, payload.requestId);
     },
     completePolledStatusRequest: (
       state,
