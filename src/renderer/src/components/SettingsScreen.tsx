@@ -236,14 +236,23 @@ export const SettingsScreen: React.FC = () => {
           </Typography>
           {window.autoUpdater && (
             <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 1.5 }}>
-              <Button
-                variant="outlined"
-                size="small"
-                disabled={["checking", "downloading", "verifying", "ready", "installing"].includes(update.phase)}
-                onClick={() => run(window.autoUpdater.checkForUpdates)}
-              >
-                {update.phase === "checking" ? t("Checking for updates...") : t("Check for updates")}
-              </Button>
+              {update.phase === "ready" ? (
+                <>
+                  <Button variant="contained" size="small" onClick={() => run(window.autoUpdater.installUpdate)}>
+                    {t("Restart now")}
+                  </Button>
+                  <Typography variant="body2">{t("Update ready").replace("{version}", update.version)}</Typography>
+                </>
+              ) : (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={["checking", "downloading", "verifying", "installing"].includes(update.phase)}
+                  onClick={() => run(window.autoUpdater.checkForUpdates)}
+                >
+                  {update.phase === "checking" ? t("Checking for updates...") : t("Check for updates")}
+                </Button>
+              )}
               {update.phase === "current" && (
                 <Typography variant="body2" color="success.main">
                   {t("No updates available")}
