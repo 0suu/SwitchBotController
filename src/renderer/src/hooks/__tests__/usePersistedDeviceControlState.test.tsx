@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { usePersistedDeviceControlState } from "../usePersistedDeviceControlState";
 
@@ -18,20 +18,52 @@ describe("usePersistedDeviceControlState", () => {
 
   it("uses the edited color on the very first commit when switching screens in one render", async () => {
     const commits: string[] = [];
-    function Panel({ detail }: { detail: boolean }) {
+    function Panel({ detail, open }: { detail: boolean; open: () => void }) {
       const [draft, edit] = usePersistedDeviceControlState("first-frame", "light", { color: "#ffffff" });
       useLayoutEffect(() => {
         if (detail) commits.push(draft.color);
       }, [detail, draft.color]);
-      return <button onClick={() => edit({ color: "#12ef34" })}>{draft.color}</button>;
+      return <button onClick={() => { edit({ color: "#12ef34" }); open(); }}>{draft.color}</button>;
     }
 
-    const page = render(<Panel key="list" detail={false} />);
+    function Page() {
+      const [detail, setDetail] = useState(false);
+      return <Panel key={detail ? "detail" : "list"} detail={detail} open={() => setDetail(true)} />;
+    }
+
+    const page = render(<Page />);
     await act(flushMicrotasks);
     fireEvent.click(page.getByRole("button"));
-    page.rerender(<Panel key="detail" detail />);
     await act(flushMicrotasks);
     expect(commits).toEqual(["#12ef34"]);
+  });
+
+  it("keeps a restored color when returning to the list during the first brightness write", async () => {
+    let finishRead!: (value: unknown) => void;
+    let finishWrite!: (value: { success: boolean }) => void;
+    (window.electronStore.get as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+    (window.electronStore.set as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finishWrite = resolve; }));
+    const commits: string[] = [];
+    function Panel({ returning = false }: { returning?: boolean }) {
+      const [draft, edit] = usePersistedDeviceControlState("initial-brightness", "light", { color: "#ffffff", brightness: 80 });
+      useLayoutEffect(() => {
+        if (returning) commits.push(draft.color);
+      }, [returning, draft.color]);
+      return <button onClick={() => edit(previous => ({ ...previous, brightness: 42 }))}>{draft.color}</button>;
+    }
+
+    const page = render(<Panel key="list" />);
+    fireEvent.click(page.getByRole("button"));
+    page.rerender(<Panel key="detail" />);
+    await act(async () => { finishRead({ color: "#ff0000", brightness: 60 }); });
+    expect(page.getByText("#ff0000")).toBeInTheDocument();
+    page.rerender(<Panel key="list" returning />);
+    await act(async () => { finishWrite({ success: true }); });
+    expect(commits).toEqual(["#ff0000"]);
+    expect(window.electronStore.set).toHaveBeenCalledTimes(1);
+    expect(window.electronStore.set).toHaveBeenCalledWith(
+      "deviceControlDrafts.initial-brightness.light", { color: "#ff0000", brightness: 42 }
+    );
   });
 
   it("saves the same color selected again after its previous write failed", async () => {

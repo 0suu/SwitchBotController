@@ -176,7 +176,10 @@ export const usePersistedDeviceControlState = <T,>(
       }
       if (pending && updates.length) pending.retry = isEqualValue(pending.value, nextValue);
       if (cancelled) {
-        if (updates.length && !isEqualValue(nextValue, persistedValue)) enqueuePersist(storageKey, nextValue);
+        if (!updates.length) return;
+        // Merge restored fields into this preview only while it still belongs to this screen.
+        if (draftPreviews.get(storageKey) === latestStateRef.current) draftPreviews.set(storageKey, nextValue);
+        if (!isEqualValue(nextValue, persistedValue)) enqueuePersist(storageKey, nextValue);
         return;
       }
       if (updates.length || needsMigration) draftPreviews.set(storageKey, nextValue);
