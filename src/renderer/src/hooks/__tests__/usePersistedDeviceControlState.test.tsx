@@ -15,6 +15,55 @@ describe("usePersistedDeviceControlState", () => {
     (window.electronStore.set as jest.Mock).mockResolvedValue({ success: true });
   });
 
+  it("saves the same color selected again after its previous write failed", async () => {
+    const color = { color: "#123456" };
+    const panel = renderHook(() => usePersistedDeviceControlState("reselect", "light", { color: "#ffffff" }));
+    await act(flushMicrotasks);
+    let fail!: (reply: { success: false }) => void;
+    (window.electronStore.set as jest.Mock).mockImplementationOnce(() =>
+      new Promise(resolve => { fail = resolve; })
+    );
+    act(() => panel.result.current[1](color));
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    act(() => panel.result.current[1]({ color: "#654321" }));
+    await act(async () => { fail({ success: false }); });
+    act(() => panel.result.current[1](color));
+    panel.unmount();
+    await act(flushMicrotasks);
+    expect((window.electronStore.set as jest.Mock).mock.calls.map(([, value]) => value)).toEqual([color, color]);
+  });
+
+  it("retains previews independently across two devices until their reads finish", async () => {
+    const useDraft = (id: string) => usePersistedDeviceControlState(id, "light", { color: "#ffffff" });
+    const a = renderHook(() => useDraft("preview-a"));
+    const b = renderHook(() => useDraft("preview-b"));
+    await act(flushMicrotasks);
+    act(() => a.result.current[1]({ color: "#123456" }));
+    act(() => b.result.current[1]({ color: "#654321" }));
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    a.unmount();
+    b.unmount();
+    (window.electronStore.get as jest.Mock).mockImplementation(() => new Promise(() => {}));
+    expect(renderHook(() => useDraft("preview-a")).result.current[0].color).toBe("#123456");
+    expect(renderHook(() => useDraft("preview-b")).result.current[0].color).toBe("#654321");
+  });
+
+  it("does not retry a superseded edit after the first screen finishes reading", async () => {
+    let finish!: (value: unknown) => void;
+    (window.electronStore.get as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    (window.electronStore.set as jest.Mock).mockResolvedValueOnce({ success: false });
+    const useDraft = () => usePersistedDeviceControlState("slow-edit", "light", { color: "#ffffff" });
+    const first = renderHook(useDraft);
+    act(() => first.result.current[1]({ color: "#123456" }));
+    first.unmount();
+    const second = renderHook(useDraft);
+    act(() => second.result.current[1]({ color: "#654321" }));
+    await act(async () => { finish({ color: "#ffffff" }); });
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    expect((window.electronStore.set as jest.Mock).mock.calls.map(([, value]) => value.color))
+      .toEqual(["#123456", "#654321"]);
+  });
+
   it("does not retry an obsolete value during the next edit's debounce", async () => {
     const { result } = renderHook(() =>
       usePersistedDeviceControlState("newer", "light", { color: "#ffffff" })
