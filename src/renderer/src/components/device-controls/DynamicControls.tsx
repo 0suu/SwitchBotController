@@ -9,11 +9,17 @@ import {
   Typography,
 } from "@mui/material";
 import { DeviceControlProps } from "./DeviceControls.types";
+import { LightColorInput } from "./LightColorInput";
+import { CommandSlider } from "./CommandSlider";
 import { SectionLabel } from "./utils";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { DeviceCommandDefinition, ParameterSpec } from "../../deviceDefinitions";
 import {
   COMMAND_TYPE_COMMAND,
+  COMMAND_TOGGLE,
+  COMMAND_TURN_ON,
+  COMMAND_TURN_OFF,
+  COMMAND_SET_COLOR,
   DEFAULT_PARAMETER,
 } from "../../constants/commandConstants";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
@@ -31,16 +37,21 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
   supplementalOnly = false,
 }) => {
   const { t } = useTranslation();
-  const { definition, isHiddenByDefinition } = useDeviceType(device);
+  const { definition, isHiddenByDefinition, isRgbLighting } = useDeviceType(device);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const isSensitiveCommand = (command: DeviceCommandDefinition) =>
     command.sensitive === true;
   const cmds = useMemo(() => {
     const commands = definition?.commands || [];
+    if (isRgbLighting) {
+      // LightControls renders the shared power row and night-light assignments.
+      return commands.filter(({ command }) =>
+        command !== COMMAND_TURN_ON && command !== COMMAND_TURN_OFF && command !== COMMAND_TOGGLE);
+    }
     return supplementalOnly
       ? commands.filter((command) => command.supplemental)
       : commands;
-  }, [definition, supplementalOnly]);
+  }, [definition, isRgbLighting, supplementalOnly]);
   const hasDynamicControls = cmds.length > 0 && !isHiddenByDefinition;
   const persistParameters = !cmds.some(isSensitiveCommand);
   const legacyState = useMemo(() => {
@@ -69,8 +80,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
           if (spec.type === "range" && typeof value === "number" && Number.isInteger(value) && value >= spec.min && value <= spec.max) {
             migrated[commandKey] = value;
           } else if (spec.type === "text" && typeof value === "string") {
-            const mappedValue = spec.mapValue ? spec.mapValue(value) : value;
-            if (!spec.validate || spec.validate(mappedValue)) migrated[commandKey] = mappedValue;
+            if (!spec.validate || spec.validate(value)) migrated[commandKey] = value;
           }
         }
         return migrated;
@@ -286,43 +296,74 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
 
   return (
     <Stack spacing={dense ? 0.6 : 1.2}>
-      <SectionLabel label={t("Controls")} dense={dense} />
+      {!isRgbLighting && <SectionLabel label={t("Controls")} dense={dense} />}
       <Stack spacing={dense ? 0.5 : 1}>
-        {cmds.map((cmd) => (
-          <Box
-            key={cmd.id ?? cmd.command}
-            sx={{
-              borderBottom: "1px dashed rgba(255,255,255,0.12)",
-              pb: dense ? 0.5 : 1,
-              mb: dense ? 0.5 : 1,
-            }}
-          >
-            {renderParameterControl(cmd)}
-            <Button
-              size="small"
-              variant="contained"
-              sx={{ mt: specNeedsMargin(cmd.parameter) ? 0.5 : 0 }}
-              disabled={controlsDisabled}
-              onClick={() => {
-                const resolved = resolveParameterValue(cmd);
-                const key = cmd.id ?? cmd.command;
-                if (!resolved.valid) {
-                  setValidationErrors((prev) => ({ ...prev, [key]: resolved.message }));
-                  return;
-                }
-                setValidationErrors((prev) => ({ ...prev, [key]: "" }));
-                sendCommand(
-                  cmd.command,
-                  resolved.value,
-                  cmd.commandType || COMMAND_TYPE_COMMAND,
-                  cmd.requiresConfirmation || isSensitiveCommand(cmd)
-                );
+        {cmds.map((cmd) => {
+          const key = cmd.id ?? cmd.command;
+          const spec = cmd.parameter;
+          if (isRgbLighting && spec?.type === "range") {
+            return (
+              <Box key={key} sx={{ width: "100%", maxWidth: maxControlWidth }}>
+                <CommandSlider
+                  range={spec}
+                  label={t(cmd.label)}
+                  value={dynamicParams[key]}
+                  disabled={controlsDisabled}
+                  onChange={value => setDynamicParams(previous => ({ ...previous, [key]: value }))}
+                  onCommit={value => sendCommand(cmd.command, value)}
+                />
+              </Box>
+            );
+          }
+          if (isRgbLighting && cmd.command === COMMAND_SET_COLOR) {
+            const resolved = resolveParameterValue(cmd);
+            return (
+              <LightColorInput
+                key={key}
+                value={dynamicParams[key] ?? ""}
+                dense={dense}
+                disabled={controlsDisabled}
+                error={resolved.valid ? undefined : resolved.message}
+                onChange={value => setDynamicParams(previous => ({ ...previous, [key]: value }))}
+                onApply={() => { if (resolved.valid) sendCommand(cmd.command, resolved.value); }}
+              />
+            );
+          }
+          return (
+            <Box
+              key={key}
+              sx={{
+                borderBottom: "1px dashed rgba(255,255,255,0.12)",
+                pb: dense ? 0.5 : 1,
+                mb: dense ? 0.5 : 1,
               }}
             >
-              {t(cmd.label)}
-            </Button>
-          </Box>
-        ))}
+              {renderParameterControl(cmd)}
+              <Button
+                size="small"
+                variant="contained"
+                sx={{ mt: specNeedsMargin(cmd.parameter) ? 0.5 : 0 }}
+                disabled={controlsDisabled}
+                onClick={() => {
+                  const resolved = resolveParameterValue(cmd);
+                  if (!resolved.valid) {
+                    setValidationErrors((prev) => ({ ...prev, [key]: resolved.message }));
+                    return;
+                  }
+                  setValidationErrors((prev) => ({ ...prev, [key]: "" }));
+                  sendCommand(
+                    cmd.command,
+                    resolved.value,
+                    cmd.commandType || COMMAND_TYPE_COMMAND,
+                    cmd.requiresConfirmation || isSensitiveCommand(cmd)
+                  );
+                }}
+              >
+                {t(cmd.label)}
+              </Button>
+            </Box>
+          );
+        })}
       </Stack>
     </Stack>
   );

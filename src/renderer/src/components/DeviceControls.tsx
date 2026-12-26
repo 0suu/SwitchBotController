@@ -87,6 +87,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     isCurtain,
     isLock,
     isLight,
+    isRgbLighting,
     isHumidifier,
     isFan,
     isVacuum,
@@ -95,9 +96,8 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
   const hasSupplementalCommands = !!definition?.commands?.some(
     (command) => command.supplemental
   );
-  const shouldRenderDynamicControls =
-    !hasPredefinedControls || hasSupplementalCommands;
-  const supplementalOnly = hasPredefinedControls;
+  const supplementalOnly = hasPredefinedControls && !isRgbLighting;
+  const shouldRenderDynamicControls = !supplementalOnly || hasSupplementalCommands;
 
   const [storedConfirmation, setStoredConfirmation] = useState<{
     deviceId: string;
