@@ -10,6 +10,8 @@ it.each([
   ["Plug Mini (US)", { voltage: 120, electricCurrent: 500 }, "500 mA"],
   ["WoPlugUS", { voltage: 120, electricCurrent: 0 }, "0 mA"],
   ["Plug Mini (JP)", { voltage: 100, power: "on", electricCurrent: 350 }, "350 mA"],
+  ["Plug Mini (JP)", { voltage: 100, power: "on" }, "100.0 V"],
+  ["Plug Mini (US)", { voltage: 120 }, "120.0 V"],
   ["WoPlugJP", { power: "off" }, "オフ"],
   ["Plug Mini (EU)", { power: 12.5, electricCurrent: 80 }, "12.5 W"],
   ["Plug Mini (IT)", { power: 0, electricCurrent: 0 }, "0.0 W"],

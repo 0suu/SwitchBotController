@@ -89,7 +89,7 @@ export const EnvironmentStatusBar: React.FC = () => {
     // JP reports a switch state as power, and US omits power altogether.
     const power = getFormattedValue(deviceId, "power");
     if (typeof statusMap[deviceId]?.power === "number" && power) return power;
-    return getFormattedValue(deviceId, "electricCurrent") ?? power ?? getFormattedValue(deviceId, "voltage");
+    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage") ?? power;
   };
 
   const hasClimateReadings = (deviceType?: string) =>
