@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
+import scenes from "../../store/slices/sceneSlice";
 import { DeviceControls } from "../DeviceControls";
 import { AnyDevice } from "../../../../api/types";
 import {
@@ -46,7 +47,7 @@ describe("DeviceControls", () => {
     hubDeviceId: "hub-id",
   };
 
-  const createTestStore = (nightScene?: { deviceId: string; sceneId: string }) =>
+  const createTestStore = () =>
     configureStore({
       reducer: {
         settings: () => ({
@@ -54,23 +55,7 @@ describe("DeviceControls", () => {
           apiSecret: "secret",
           isTokenValidated: true,
         }),
-        scenes: () => ({
-          scenes: nightScene
-            ? [{ sceneId: nightScene.sceneId, sceneName: "Bedtime" }]
-            : [],
-          isLoading: false,
-          error: null,
-          executingById: {},
-          executionErrorById: {},
-          lastFetched: null,
-          lastExecutedSceneId: null,
-          sceneOrder: [],
-          sceneOrderLoaded: false,
-          nightLightSceneMap: nightScene
-            ? { [nightScene.deviceId]: nightScene.sceneId }
-            : {},
-          nightLightScenesLoaded: false,
-        }),
+        scenes,
       },
     });
 
@@ -167,7 +152,8 @@ describe("DeviceControls", () => {
       deviceId: "rgbicww-ceiling",
       deviceType: "RGBICWW Ceiling Light",
     };
-    const store = createTestStore({ deviceId: ceiling.deviceId, sceneId: "bedtime" });
+    const store = createTestStore();
+    (window.electronStore.set as jest.Mock).mockReset().mockResolvedValue({ success: true });
     (window.switchBotBridge.getScenes as jest.Mock).mockResolvedValue({
       success: true,
       data: { statusCode: 100, body: [{ sceneId: "bedtime", sceneName: "Bedtime" }] },
@@ -179,7 +165,14 @@ describe("DeviceControls", () => {
     });
 
     expect(await screen.findByRole("button", { name: "Night Light" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Assign scene" })).toHaveTextContent("Bedtime");
+    const selection = screen.getByRole("combobox", { name: "Assign scene" });
+    fireEvent.mouseDown(selection);
+    fireEvent.click(await screen.findByRole("option", { name: "Bedtime" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save assignment" }));
+    expect(window.electronStore.set).toHaveBeenCalledWith("nightLightSceneAssignments", {
+      [ceiling.deviceId]: "bedtime",
+    });
+    expect(selection).toHaveTextContent("Bedtime");
     expect(screen.getByRole("button", { name: "Turn On Main Light" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Turn On Color Light" })).toBeInTheDocument();
 
@@ -253,7 +246,7 @@ describe("DeviceControls", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Color Light RGB" }), {
       target: { value: "#123456" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Color Light RGB" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Color Light RGB" })); });
 
     expect(mockSendDeviceCommand).toHaveBeenCalledWith({
       deviceId: ceiling.deviceId,
