@@ -102,7 +102,7 @@ export const ScenesScreen: React.FC = () => {
 
   useEffect(() => {
     if (isTokenValid && hasCredentials) {
-      dispatch(fetchScenes());
+      dispatch(fetchScenes({ force: true }));
     } else {
       dispatch(clearScenesState());
     }

@@ -80,3 +80,19 @@ it("keeps manual refresh available with automatic polling off", async () => {
   expect(bridge.getDevices).toHaveBeenCalledTimes(2);
   expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(14);
 });
+
+it("refreshes external scene changes once per visit even in Strict Mode", async () => {
+  const scene = (sceneName: string) => ({
+    success: true, data: { statusCode: 100, body: [{ sceneId: "night", sceneName }] },
+  });
+  bridge.getScenes.mockResolvedValueOnce(scene("Old name")).mockResolvedValueOnce(scene("New name"));
+  await start(0);
+  const openScenes = () => fireEvent.click(screen.getByRole("button", { name: "Scenes" }));
+  await act(async () => { openScenes(); });
+  expect(screen.getByText("Old name")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+  await act(async () => { openScenes(); });
+  expect(bridge.getScenes).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("New name")).toBeInTheDocument();
+  expect(screen.queryByText("Old name")).toBeNull();
+});
