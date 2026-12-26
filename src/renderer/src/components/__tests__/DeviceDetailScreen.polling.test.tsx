@@ -103,6 +103,37 @@ it("explains a skipped refresh without starting another request after a 429", as
   expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
 });
 
+it.each(["expires during entry", "expires later", "manual success"])("resumes a deferred entry once after an earlier successful poll (%s)", async scenario => {
+  jest.useFakeTimers();
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
+  for (const deviceId of ["b", "a"]) {
+    store.dispatch(beginPolledStatusRequest({ requestId: "limited", deviceId }));
+    store.dispatch(completePolledStatusRequest({
+      requestId: "limited", sessionGeneration: 1,
+      result: deviceId === "b" ? { deviceId, status: meterStatus(deviceId, 20) } : { deviceId, error: API_RATE_LIMIT_ERROR },
+    }));
+  }
+  store.dispatch(endStatusPoll("limited"));
+  const retryAt = store.getState().devices.pollingRetryAt;
+  jest.setSystemTime(retryAt - 1);
+  // The first effect dispatches clearDeviceCommandError after deferring the request.
+  const unsubscribe = store.subscribe(() => {
+    if (scenario === "expires during entry") jest.setSystemTime(retryAt);
+  });
+  render(<Provider store={store}><DeviceDetailScreen deviceId="b" onBack={jest.fn()} /></Provider>);
+  unsubscribe();
+  expect(screen.queryByText(/API rate limit reached/)).toBeNull();
+  if (scenario === "manual success") {
+    fireEvent.click(screen.getByRole("button", { name: "Refresh Status" }));
+    await act(async () => {
+      pendingReplies.get("b")!({ success: true, data: { statusCode: 100, body: meterStatus("b", 21) } });
+    });
+  }
+  await act(() => jest.advanceTimersByTimeAsync(2));
+  expect(getDeviceStatus.mock.calls).toEqual([["b"]]);
+});
+
 it.each([true, false])("defers a detail refresh until the limit expires (cached %s)", async cached => {
   jest.useFakeTimers();
   const { store, getDeviceStatus } = startPoll();

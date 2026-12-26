@@ -94,18 +94,18 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
   useEffect(() => {
     const delay = retryAt - Date.now();
-    if (!deviceId || !canFetchStatus || !isTokenValid || isLoadingStatus || delay <= 0) return;
+    if (!deviceId || !canFetchStatus || !isTokenValid || isLoadingStatus || !retryAt) return;
     // Only resume this device's deferred request. A different device can hit 429 after ours succeeds.
     const deferred = deferredEntry.current;
-    if (statusError !== API_RATE_LIMIT_ERROR &&
-        !(deferred?.until === retryAt && deferred.metadata === statusMetadata)) return;
+    const waitingOnEntry = deferred?.until === retryAt && deferred.metadata === statusMetadata;
+    if (!waitingOnEntry && (delay <= 0 || statusError !== API_RATE_LIMIT_ERROR)) return;
     const timer = window.setTimeout(() => {
       const devices = store.getState().devices;
       if (devices.pollingRetryAt === retryAt && !devices.statusRequestIds[deviceId] &&
           devices.deviceStatusMetadata[deviceId] === statusMetadata) {
         dispatch(fetchDeviceStatus(deviceId));
       }
-    }, delay);
+    }, Math.max(0, delay));
     return () => window.clearTimeout(timer);
   }, [deviceId, dispatch, retryAt, store, canFetchStatus, isTokenValid, isLoadingStatus, statusError, statusMetadata]);
 
