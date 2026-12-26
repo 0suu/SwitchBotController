@@ -26,7 +26,7 @@ import {
 import { selectPollingDeviceCount } from "../store/slices/deviceSlice";
 import {
   estimateDailyPollingRequests, getEffectivePollingIntervalSeconds, isValidPollingInterval,
-  MAX_DAILY_API_REQUESTS
+  MAX_DAILY_API_REQUESTS, MAX_POLL_INTERVAL_SECONDS
 } from "../devicePolling";
 import { useUpdater } from "../hooks/useUpdater";
 import { isMockMode } from "../../../appMode";
@@ -171,8 +171,8 @@ export const SettingsScreen: React.FC = () => {
               value={pollingInput}
               onChange={(e) => setPollingInput(e.target.value)}
               error={!canSaveInterval}
-              helperText={!canSaveInterval && t("Enter 0–86400 whole seconds")}
-              inputProps={{ min: 0, max: 86400, step: 1 }}
+              helperText={!canSaveInterval && t("Invalid polling interval").replace("{max}", String(MAX_POLL_INTERVAL_SECONDS))}
+              inputProps={{ min: 0, max: MAX_POLL_INTERVAL_SECONDS, step: 1 }}
               sx={{ flex: 1 }}
             />
             <Button

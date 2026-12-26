@@ -21,7 +21,8 @@ describe("devicePolling", () => {
     expect(isValidPollingInterval(1)).toBe(true);
     expect(isValidPollingInterval(86_400)).toBe(true);
     expect(isValidPollingInterval(-1)).toBe(false);
-    expect(isValidPollingInterval(86_401)).toBe(false);
+    expect(isValidPollingInterval(86_401)).toBe(true);
+    expect(isValidPollingInterval(2_147_483)).toBe(true);
     expect(isValidPollingInterval(2_147_484)).toBe(false);
     expect(isValidPollingInterval(1.5)).toBe(false);
     expect(isValidPollingInterval(Number.NaN)).toBe(false);
