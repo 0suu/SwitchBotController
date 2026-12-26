@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
@@ -60,6 +60,7 @@ export const ScenesScreen: React.FC = () => {
   const error = useSelector(selectScenesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const hasCredentials = useSelector(selectHasCredentials);
+  const sessionGeneration = useSelector((state: RootState) => state.scenes.sessionGeneration);
   const lastExecutedSceneId = useSelector(selectLastExecutedSceneId);
   const executingById = useSelector((state: RootState) => state.scenes.executingById);
   const executionErrorById = useSelector((state: RootState) => state.scenes.executionErrorById);
@@ -69,6 +70,7 @@ export const ScenesScreen: React.FC = () => {
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const requestedSession = useRef<number | null>(null);
   const shouldAnimateLayout = !isReorderMode;
 
   const orderedScenes: SceneSummary[] = useMemo(() => {
@@ -101,12 +103,18 @@ export const ScenesScreen: React.FC = () => {
   }, [orderedScenes]);
 
   useEffect(() => {
-    if (isTokenValid && hasCredentials) {
-      dispatch(fetchScenes({ force: true }));
-    } else {
+    if (!isTokenValid || !hasCredentials) {
+      requestedSession.current = null;
       dispatch(clearScenesState());
     }
-  }, [dispatch, isTokenValid, hasCredentials]);
+  }, [dispatch, hasCredentials, isTokenValid]);
+
+  useEffect(() => {
+    // Finish any request from a prior visit before refreshing once for this visit.
+    if (!isTokenValid || !hasCredentials || isLoading || requestedSession.current === sessionGeneration) return;
+    requestedSession.current = sessionGeneration;
+    dispatch(fetchScenes({ force: true }));
+  }, [dispatch, hasCredentials, isLoading, isTokenValid, sessionGeneration]);
 
   useEffect(() => {
     if (lastExecutedSceneId) {
