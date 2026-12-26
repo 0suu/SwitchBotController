@@ -101,9 +101,15 @@ it("explains a skipped refresh without starting another request after a 429", as
   expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
 });
 
-it("waits out the rate limit before refreshing an unpolled device in detail", async () => {
+it.each([true, false])("defers a detail refresh until the limit expires (cached %s)", async cached => {
   jest.useFakeTimers();
   const { store, getDeviceStatus } = startPoll();
+  if (cached) {
+    store.dispatch(fetchDeviceStatus.pending("cache", "b"));
+    store.dispatch(fetchDeviceStatus.fulfilled(
+      { deviceId: "b", status: meterStatus("b", 18), sessionGeneration: 1 }, "cache", "b"
+    ));
+  }
   store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
   store.dispatch(beginPolledStatusRequest({ requestId: "limited", deviceId: "a" }));
   store.dispatch(completePolledStatusRequest({
@@ -112,15 +118,36 @@ it("waits out the rate limit before refreshing an unpolled device in detail", as
   store.dispatch(endStatusPoll("limited"));
   store.dispatch(fetchDevices.pending("list", undefined));
   store.dispatch(fetchDevices.fulfilled(
-    { devices: [meter("added")], sessionGeneration: 1 }, "list", undefined
+    { devices: [meter("b"), meter("added")], sessionGeneration: 1 }, "list", undefined
   ));
-  render(<Provider store={store}><DeviceDetailScreen deviceId="added" onBack={jest.fn()} /></Provider>);
+  const id = cached ? "b" : "added";
+  render(<Provider store={store}><DeviceDetailScreen deviceId={id} onBack={jest.fn()} /></Provider>);
+  if (cached) expect(screen.getByText("18.0°C")).toBeInTheDocument();
   expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
   await act(() => jest.advanceTimersByTimeAsync(29_999));
   expect(getDeviceStatus).not.toHaveBeenCalled();
   await act(() => jest.advanceTimersByTimeAsync(1));
   expect(getDeviceStatus).toHaveBeenCalledTimes(1);
-  expect(getDeviceStatus).toHaveBeenCalledWith("added");
+  expect(getDeviceStatus).toHaveBeenCalledWith(id);
+  expect(screen.queryByText(/API rate limit reached/)).toBeNull();
+  jest.useRealTimers();
+});
+
+it("refreshes a queued device opened after backoff even when a worker has not finished", async () => {
+  jest.useFakeTimers();
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  const poll = store.dispatch(pollAllDeviceStatuses());
+  pendingReplies.get("a")!({ success: false, status: 429, error: "Rate limited" });
+  await act(() => jest.advanceTimersByTimeAsync(30_001));
+  render(<Provider store={store}><DeviceDetailScreen deviceId="d" onBack={jest.fn()} /></Provider>);
+  expect(getDeviceStatus.mock.calls.map(([id]) => id)).toEqual(["a", "b", "c", "d"]);
+  await act(async () => {
+    for (const id of ["d", "b", "c"]) {
+      pendingReplies.get(id)!({ success: true, data: { statusCode: 100, body: meterStatus(id, 20.8) } });
+    }
+    await poll;
+  });
+  expect(screen.getByText("20.8°C")).toBeInTheDocument();
   expect(screen.queryByText(/API rate limit reached/)).toBeNull();
   jest.useRealTimers();
 });

@@ -50,7 +50,8 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
   const canFetchStatus = !!deviceDetails && supportsDeviceStatus(deviceDetails.deviceType, isVirtualRemote) &&
     (deviceDetails as any).enableCloudService !== false;
   const waitingForStatus = canFetchStatus && isTokenValid && !status && !isLoadingStatus;
-  const statusError = statusMetadata?.lastError || (waitingForStatus && retryAt > Date.now() ? API_RATE_LIMIT_ERROR : null);
+  const statusError = statusMetadata?.lastError ||
+    (canFetchStatus && !isLoadingStatus && retryAt > Date.now() ? API_RATE_LIMIT_ERROR : null);
   const showLoading = isLoadingStatus || (waitingForStatus && polling && !statusError);
   const [confirmationPreference, setConfirmationPreference] = useState<{
     deviceId: string | null;
@@ -73,7 +74,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
     if (deviceId && isTokenValid && canFetchStatus) {
       const devices = store.getState().devices;
       // Leave queued requests to the poll, but refresh already processed devices on entry.
-      const queued = devices.pollRequestId !== null &&
+      const queued = !devices.pollingRetryAt && devices.pollRequestId !== null &&
         devices.deviceStatusMetadata[deviceId]?.completedPollId !== devices.pollRequestId;
       if (!queued && !devices.statusRequestIds[deviceId] && Date.now() >= devices.pollingRetryAt) {
         dispatch(fetchDeviceStatus(deviceId));
@@ -87,15 +88,17 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
   useEffect(() => {
     const delay = retryAt - Date.now();
-    if (!deviceId || !waitingForStatus || delay <= 0) return;
+    if (!deviceId || !canFetchStatus || !isTokenValid || delay <= 0) return;
+    const previous = store.getState().devices.deviceStatuses[deviceId];
     const timer = window.setTimeout(() => {
       const devices = store.getState().devices;
-      if (devices.pollingRetryAt === retryAt && !devices.statusRequestIds[deviceId] && !devices.deviceStatuses[deviceId]) {
+      if (devices.pollingRetryAt === retryAt && !devices.statusRequestIds[deviceId] &&
+          devices.deviceStatuses[deviceId] === previous) {
         dispatch(fetchDeviceStatus(deviceId));
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [deviceId, dispatch, retryAt, store, waitingForStatus]);
+  }, [deviceId, dispatch, retryAt, store, canFetchStatus, isTokenValid]);
 
   useEffect(() => {
     let isActive = true;
