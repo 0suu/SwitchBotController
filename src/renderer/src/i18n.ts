@@ -181,7 +181,6 @@ const en: Dictionary = {
   "Verifying update": "Verifying update {version}…",
   "Installing update": "Installing update {version}…",
   "Open downloads": "Open downloads",
-  "Filter devices": "Search by device name or type",
   "Demo only": "Demo mode · No real devices connected",
 };
 
@@ -570,8 +569,6 @@ const ja: Dictionary = {
   "false": "いいえ",
   "Error": "エラー",
   "Type": "機種",
-  "Filter devices": "機器名・種類で検索",
-  "No matching devices": "該当する機器がありません。",
   "Enter a color in #RRGGBB format": "色は #RRGGBB 形式で入力してください。",
   "Last update": "最終取得",
   "Status not yet available": "未取得",
