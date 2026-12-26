@@ -6,7 +6,8 @@ import { configureStore } from '@reduxjs/toolkit';
 import devices, { fetchDeviceStatus, selectPollTargets } from "@store/slices/deviceSlice";
 import { sessionChanged } from "@store/session";
 import settingsReducer from '@store/slices/settingsSlice'; // Using path alias
-import { SettingsScreen } from '../SettingsScreen'; // Relative path to component
+import { SettingsScreen } from '../SettingsScreen';
+import { UpdateNotice } from '../UpdateNotice';
 
 // Mock the MUI ThemeProvider and other context if needed, or wrap with a minimal theme
 import { ThemeProvider, createTheme } from '@mui/material/styles';
@@ -27,6 +28,28 @@ const createTestStore = () => {
 };
 
 describe('SettingsScreen', () => {
+  it("lets the user restart from settings after dismissing an already downloaded update", async () => {
+    const original = window.autoUpdater;
+    const installUpdate = jest.fn().mockResolvedValue(true);
+    const checkForUpdates = jest.fn();
+    window.autoUpdater = {
+      onState: () => () => {},
+      getState: async () => ({ phase: "ready", version: "2.0.0" }),
+      installUpdate, checkForUpdates, openDownloads: jest.fn(),
+    };
+    try {
+      render(<Provider store={createTestStore()}><UpdateNotice /><SettingsScreen /></Provider>);
+      fireEvent.click(await screen.findByRole("button", { name: "Later" }));
+      expect(screen.getByText(/Update v2.0.0 is ready/)).toBeInTheDocument();
+      expect(installUpdate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+      expect(installUpdate).toHaveBeenCalledTimes(1);
+      expect(checkForUpdates).not.toHaveBeenCalled();
+    } finally {
+      window.autoUpdater = original;
+    }
+  });
+
   it('renders the settings title', async () => {
     const store = createTestStore();
     await act(async () => {
