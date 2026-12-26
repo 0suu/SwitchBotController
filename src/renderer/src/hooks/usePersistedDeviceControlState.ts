@@ -5,6 +5,8 @@ const DEFAULT_DEBOUNCE_MS = 250;
 
 // A screen can remount before its predecessor's IPC write completes.
 const pendingDrafts = new Map<string, { value: unknown; done: Promise<boolean> }>();
+// Only needed if a user edited and left before the initial read finished.
+const finishingLoads = new Map<string, Promise<void>>();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -91,14 +93,12 @@ export const usePersistedDeviceControlState = <T,>(
   useEffect(() => {
     let cancelled = false;
     hydratedRef.current = false;
-    pendingUpdatesRef.current = [];
-    setState(defaultValueRef.current);
+    const updates: Array<SetStateAction<T>> = [];
+    pendingUpdatesRef.current = updates;
+    const defaults = defaultValueRef.current;
+    setState(defaults);
 
-    if (!enabled) {
-      return () => {
-        cancelled = true;
-      };
-    }
+    if (!enabled) return;
 
     if (!persist) {
       hydratedRef.current = true;
@@ -122,56 +122,61 @@ export const usePersistedDeviceControlState = <T,>(
       return;
     }
 
+    const migration = legacyStateRef.current;
     const loadPersistedState = async () => {
+      const finishing = finishingLoads.get(storageKey);
+      if (finishing) await finishing;
+      const pending = pendingDrafts.get(storageKey);
+      let storedValue: unknown;
+      let needsMigration = false;
       try {
-        let storedValue = pendingDrafts.get(storageKey)?.value ?? await window.electronStore.get(storageKey);
-        if (cancelled) return;
-        let needsMigration = false;
-        const migration = legacyStateRef.current;
+        storedValue = pending ? pending.value : await window.electronStore.get(storageKey);
+        if (cancelled && !updates.length) return;
         if (storedValue === undefined && migration) {
           const legacyKey = getDeviceControlDraftStorageKey(deviceId, migration.namespace);
           const legacyValue = await window.electronStore.get(legacyKey);
-          if (cancelled) return;
           if (legacyValue !== undefined) {
             storedValue = migration.migrate(legacyValue);
             needsMigration = isPlainObject(storedValue) && Object.keys(storedValue).length > 0;
           }
         }
-        const persistedValue = resolveInitialValue(storedValue, defaultValueRef.current);
-        let nextValue = persistedValue;
-        for (const update of pendingUpdatesRef.current) {
-          nextValue = typeof update === "function"
-            ? (update as (previous: T) => T)(nextValue)
-            : update;
-        }
-        pendingUpdatesRef.current = [];
-        latestStateRef.current = nextValue;
-        lastPersistedRef.current = needsMigration ? undefined : persistedValue;
-        hydratedRef.current = true;
-        setState(nextValue);
       } catch (error) {
         console.error(`Failed to load device control draft for ${storageKey}:`, error);
-        if (cancelled) return;
-        let fallbackValue = defaultValueRef.current;
-        for (const update of pendingUpdatesRef.current) {
-          fallbackValue = typeof update === "function"
-            ? (update as (previous: T) => T)(fallbackValue)
-            : update;
-        }
-        pendingUpdatesRef.current = [];
-        latestStateRef.current = fallbackValue;
-        lastPersistedRef.current = defaultValueRef.current;
-        hydratedRef.current = true;
-        setState(fallbackValue);
       }
+
+      const persistedValue = resolveInitialValue(storedValue, defaults);
+      let nextValue = persistedValue;
+      for (const update of updates) {
+        nextValue = typeof update === "function"
+          ? (update as (previous: T) => T)(nextValue)
+          : update;
+      }
+      if (cancelled) {
+        if (updates.length && !isEqualValue(nextValue, persistedValue)) enqueuePersist(storageKey, nextValue);
+        return;
+      }
+      updates.length = 0;
+      latestStateRef.current = nextValue;
+      lastPersistedRef.current = needsMigration || pending ? undefined : persistedValue;
+      if (pending) {
+        void pending.done.then(success => {
+          if (!cancelled && success) lastPersistedRef.current = persistedValue;
+        });
+      }
+      hydratedRef.current = true;
+      setState(nextValue);
     };
 
-    void loadPersistedState();
-
+    const load = loadPersistedState();
     return () => {
       cancelled = true;
+      if (!updates.length) return;
+      finishingLoads.set(storageKey, load);
+      void load.finally(() => {
+        if (finishingLoads.get(storageKey) === load) finishingLoads.delete(storageKey);
+      });
     };
-  }, [enabled, legacyState?.namespace, persist, storageKey]);
+  }, [deviceId, enabled, enqueuePersist, legacyState?.namespace, persist, storageKey]);
 
   useEffect(() => {
     if (!enabled || !persist || !hydratedRef.current) return undefined;

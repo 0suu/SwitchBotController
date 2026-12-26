@@ -15,6 +15,53 @@ describe("usePersistedDeviceControlState", () => {
     (window.electronStore.set as jest.Mock).mockResolvedValue({ success: true });
   });
 
+  afterEach(() => {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  });
+
+  it("preserves edits and stored fields across a remount before the first read finishes", async () => {
+    const useDraft = () => usePersistedDeviceControlState("slow-load", "light", { color: "#ffffff", brightness: 80 });
+    let finishRead!: (value: unknown) => void;
+    (window.electronStore.get as jest.Mock).mockImplementationOnce(() =>
+      new Promise(resolve => { finishRead = resolve; })
+    );
+    const first = renderHook(useDraft);
+    act(() => first.result.current[1](old => ({ ...old, color: "#123456" })));
+    first.unmount();
+    const second = renderHook(useDraft);
+    await act(async () => { finishRead({ color: "#ffffff", brightness: 47 }); });
+    expect(second.result.current[0]).toEqual({ color: "#123456", brightness: 47 });
+    second.unmount();
+    await act(flushMicrotasks);
+    expect(window.electronStore.set).toHaveBeenCalledTimes(1);
+    expect(window.electronStore.set).toHaveBeenCalledWith(
+      "deviceControlDrafts.slow-load.light", { color: "#123456", brightness: 47 }
+    );
+  });
+
+  it.each([true, false])("only retries an inherited write if it failed (success %s)", async success => {
+    const useDraft = () => usePersistedDeviceControlState("remount-ack", "light", { color: "#ffffff" });
+    let acknowledge!: (result: { success: boolean }) => void;
+    (window.electronStore.set as jest.Mock).mockImplementationOnce(() =>
+      new Promise(resolve => { acknowledge = resolve; })
+    );
+    const first = renderHook(useDraft);
+    await act(flushMicrotasks);
+    act(() => first.result.current[1]({ color: "#123456" }));
+    first.unmount();
+    const second = renderHook(useDraft);
+    await act(flushMicrotasks);
+    expect(second.result.current[0].color).toBe("#123456");
+    await act(async () => { acknowledge({ success }); });
+    second.unmount();
+    await act(flushMicrotasks);
+    expect(window.electronStore.set).toHaveBeenCalledTimes(success ? 1 : 2);
+    expect(window.electronStore.set).toHaveBeenLastCalledWith(
+      "deviceControlDrafts.remount-ack.light", { color: "#123456" }
+    );
+  });
+
   it("discards a reverted edit before debounce and reads fresh data next time", async () => {
     const useDraft = () => usePersistedDeviceControlState("device-cancel", "light", { color: "#ffffff" });
     const first = renderHook(useDraft);
@@ -27,11 +74,6 @@ describe("usePersistedDeviceControlState", () => {
     await act(flushMicrotasks);
     expect(second.result.current[0].color).toBe("#abcdef");
     expect(window.electronStore.set).not.toHaveBeenCalled();
-  });
-
-  afterEach(() => {
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
   });
 
   it("loads persisted values and merges them with defaults", async () => {
