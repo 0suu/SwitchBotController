@@ -146,6 +146,48 @@ describe("DeviceControls", () => {
     expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: "swing" }));
   });
 
+  it.each([
+    "RGBICWW Strip Light", "RGBICWW Strip", "RGBIC Neon Rope Light", "RGBIC Neon Wire Rope Light",
+    "Permanent Outdoor Lights", "RGBICWW Light Bars", "RGBICWW Ceiling Light",
+  ])("uses the compact power row and commits brightness directly for %s", async deviceType => {
+    const ceiling = deviceType === "RGBICWW Ceiling Light";
+    const label = ceiling ? "Main Light Brightness" : "Brightness";
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType }, false)); });
+    const row = screen.getByRole("button", { name: "On" }).parentElement;
+    expect(screen.getByRole("button", { name: "Off" }).parentElement).toBe(row);
+    expect(screen.getByRole("button", { name: "Toggle" }).parentElement).toBe(row);
+    expect(screen.queryByRole("button", { name: "Turn On" })).toBeNull();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(screen.getByRole("button", { name: "Light Effect" })).toBeEnabled();
+    await act(async () => {
+      fireEvent.change(screen.getByRole("slider", { name: label }), { target: { value: "43" } });
+    });
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({
+      command: ceiling ? "setMainLightBrightness" : "setBrightness", parameter: 43,
+    }));
+  });
+
+  it("keeps newer strip drafts and sends temperature and effects with the original parameters", async () => {
+    (window.electronStore.get as jest.Mock).mockImplementation(async (key: string) =>
+      key.endsWith(".dynamicControls")
+        ? { setBrightness: 47, setColorTemperature: 3600, setColor: "18:52:86", setLightEffect: '{"effectId":3}' }
+        : { brightness: 22 }
+    );
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "RGBICWW Strip Light" })); });
+    expect(screen.getByRole("slider", { name: "Brightness" })).toHaveValue("47");
+    expect(screen.getByDisplayValue("18:52:86")).toBeInTheDocument();
+    const temperature = screen.getByRole("slider", { name: "Color Temperature" });
+    expect(temperature).toHaveValue("3600");
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.change(temperature, { target: { value: "3700" } }); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Light Effect" })); });
+    expect(mockSendDeviceCommand.mock.calls.map(([payload]) => payload)).toEqual([
+      expect.objectContaining({ command: "setColorTemperature", parameter: 3700 }),
+      expect.objectContaining({ command: "setLightEffect", parameter: { effectId: 3 } }),
+    ]);
+  });
+
   it("restores the RGBICWW Ceiling Light scene controls without hiding model controls", async () => {
     const ceiling: AnyDevice = {
       ...mockDevice,
@@ -197,10 +239,10 @@ describe("DeviceControls", () => {
       render(controls(createTestStore(), strip));
     });
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Color" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Color (#RRGGBB)" }), {
       target: { value: input },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Color" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(mockSendDeviceCommand).toHaveBeenCalledWith({
       deviceId: strip.deviceId,
@@ -223,13 +265,13 @@ describe("DeviceControls", () => {
         await Promise.resolve();
       });
 
-      fireEvent.change(screen.getByRole("textbox", { name: "Color" }), {
+      fireEvent.change(screen.getByRole("textbox", { name: "Color (#RRGGBB)" }), {
         target: { value: input },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Color" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
       expect(mockSendDeviceCommand).not.toHaveBeenCalled();
-      expect(screen.getByRole("textbox", { name: "Color" })).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("textbox", { name: "Color (#RRGGBB)" })).toHaveAttribute("aria-invalid", "true");
     }
   );
 

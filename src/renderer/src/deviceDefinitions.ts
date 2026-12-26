@@ -80,7 +80,7 @@ export interface DeviceDefinition {
   supportsStatus?: boolean;
   supportsEnvironmentStatus?: boolean;
   requiresOnOffConfirmation?: boolean;
-  controlFamily?: "bot" | "plug" | "curtain" | "lock" | "ceilingLight" | "lighting" | "humidifier" | "evaporativeHumidifier" | "fan" | "vacuumBasic";
+  controlFamily?: "bot" | "plug" | "curtain" | "lock" | "ceilingLight" | "lighting" | "rgbLighting" | "humidifier" | "evaporativeHumidifier" | "fan" | "vacuumBasic";
   icon?: "sensors" | "hub" | "light" | "plug" | "climate";
   commands?: DeviceCommandDefinition[];
   statusFields?: DeviceStatusField[];
@@ -90,7 +90,7 @@ export interface DeviceDefinition {
 export const normalizeDeviceType = (deviceType?: string) => typeof deviceType === "string" ? deviceType.trim().toLowerCase() : "";
 
 const rgbParameter: ParameterSpec = {
-  type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B",
+  type: "text", defaultValue: "#ffffff", required: true, placeholder: "#RRGGBB / R:G:B",
   helperText: "Enter #RRGGBB or R:G:B (0–255).",
   validate: value => {
     if (hexToRgbParameter(value)) return true;
@@ -1432,12 +1432,13 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbNeonRope",
     icon: "light",
+    controlFamily: "rgbLighting",
     matchers: [officialDeviceTypes.rgbNeonRope[0], "RGBIC Rope"],
     supportsStatus: true,
     commands: [
       ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
-      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: rgbParameter },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
     statusFields: [
@@ -1450,12 +1451,13 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbNeonWireRope",
     icon: "light",
+    controlFamily: "rgbLighting",
     matchers: [officialDeviceTypes.rgbNeonRope[1], "RGBIC Wire Neon Rope Light"],
     supportsStatus: true,
     commands: [
       ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
-      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: rgbParameter },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
     statusFields: [
@@ -1469,6 +1471,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbicwwStripLight",
     icon: "light",
+    controlFamily: "rgbLighting",
     matchers: [...officialDeviceTypes.rgbicwwStripLight, "RGBICWW Strip"],
     supportsStatus: true,
     commands: [
@@ -1489,13 +1492,14 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbicwwLightBars",
     icon: "light",
+    controlFamily: "rgbLighting",
     matchers: officialDeviceTypes.rgbicwwLightBars,
     supportsStatus: true,
     commands: [
       ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
-      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: rgbParameter },
       { label: "Brightness and Temperature", command: "setBrightnessAndTemperature", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"brightness":80,"temperature":4000}' } },
       { label: "Music Color Mode", command: "setMusicColorMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"colorList":["255:255:255"]}' } },
       { label: "Music Parameter Mode", command: "setMusicParamMode", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"musicMode":0,"musicLevel":50,"sensitivity":50,"controllerMode":0}' } },
@@ -1515,13 +1519,14 @@ const definitions: DeviceDefinition[] = [
   {
     key: "permanentOutdoorLights",
     icon: "light",
+    controlFamily: "rgbLighting",
     matchers: officialDeviceTypes.permanentOutdoorLights,
     supportsStatus: true,
     commands: [
       ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
-      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: rgbParameter },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
     statusFields: [
@@ -1535,6 +1540,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "rgbicwwCeilingLight",
     icon: "light",
+    controlFamily: "rgbLighting",
     matchers: officialDeviceTypes.rgbicwwCeilingLight,
     supportsStatus: true,
     commands: [

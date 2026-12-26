@@ -13,7 +13,8 @@ export const useDeviceType = (device: AnyDevice) => {
   const isCurtain = controlFamily === "curtain";
   const isLock = controlFamily === "lock";
   const isCeilingLight = controlFamily === "ceilingLight" || definition?.key === "rgbicwwCeilingLight";
-  const isLight = isCeilingLight || controlFamily === "lighting";
+  const isRgbLighting = controlFamily === "rgbLighting";
+  const isLight = isCeilingLight || controlFamily === "lighting" || isRgbLighting;
   const isHumidifier = controlFamily === "humidifier" || controlFamily === "evaporativeHumidifier";
   const isEvaporativeHumidifier = controlFamily === "evaporativeHumidifier";
   const isFan = controlFamily === "fan";
@@ -38,6 +39,7 @@ export const useDeviceType = (device: AnyDevice) => {
     isLock,
     isCeilingLight,
     isLight,
+    isRgbLighting,
     isHumidifier,
     isEvaporativeHumidifier,
     isFan,

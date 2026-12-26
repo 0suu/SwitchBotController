@@ -31,7 +31,7 @@ describe("DynamicControls", () => {
       render(<DynamicControls device={device(model)} sendCommand={sendCommand} controlsDisabled={false} />);
     });
     expect(screen.getAllByRole("slider").map(input => (input as HTMLInputElement).value)).toEqual(expected);
-    if ("color" in oldDraft) expect(screen.getByDisplayValue("18:52:86")).toBeInTheDocument();
+    if ("color" in oldDraft) expect(screen.getByDisplayValue(oldDraft.color)).toBeInTheDocument();
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
