@@ -4,6 +4,7 @@ import { Provider } from "react-redux";
 import { render, screen } from "@testing-library/react";
 import { AnyDevice } from "../../../../api/types";
 import { DeviceCard } from "../DeviceCard";
+import { getStatusFieldsForDevice } from "../../deviceDefinitions";
 import devicesReducer from "../../store/slices/deviceSlice";
 
 jest.mock("../DeviceControls", () => ({
@@ -21,6 +22,22 @@ const createStore = () => configureStore({
 });
 
 describe("DeviceCard", () => {
+  it.each(["Plug Mini (JP)", "Plug Mini (US)", "WoPlugJP", "WoPlugUS"])(
+    "shows current on the %s card and keeps daily minutes for details only", deviceType => {
+      const device = { deviceId: "p", deviceType, deviceName: "Plug", enableCloudService: true, hubDeviceId: "hub" };
+      render(
+        <Provider store={createStore()}>
+          <DeviceCard device={device} status={{ electricityOfDay: 55, electricCurrent: 500 }} onSelect={jest.fn()} />
+        </Provider>
+      );
+
+      expect(screen.getByText("Current: 500 mA")).toBeInTheDocument();
+      expect(screen.queryByText(/Minutes Used Today|55 min/)).toBeNull();
+      const minutes = getStatusFieldsForDevice(deviceType).find(field => field.key === "electricityOfDay");
+      expect(minutes?.formatter?.(55)).toBe("55 min");
+    }
+  );
+
   it("renders a fallback label for a device without a deviceType", () => {
     const store = createStore();
     const unknown = {

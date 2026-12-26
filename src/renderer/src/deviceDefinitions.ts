@@ -530,7 +530,7 @@ const definitions: DeviceDefinition[] = [
       { key: "power", label: "Power" },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       { key: "weight", label: "Daily Power" },
-      { key: "electricityOfDay", label: "Minutes Used Today", formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
+      { key: "electricityOfDay", label: "Minutes Used Today", detailOnly: true, formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
     ],
   },
@@ -546,7 +546,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       { key: "weight", label: "Daily Power" },
-      { key: "electricityOfDay", label: "Minutes Used Today", formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
+      { key: "electricityOfDay", label: "Minutes Used Today", detailOnly: true, formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
     ],
   },
