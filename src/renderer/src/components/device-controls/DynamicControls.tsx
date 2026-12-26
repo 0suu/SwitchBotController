@@ -43,6 +43,40 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
   }, [definition, supplementalOnly]);
   const hasDynamicControls = cmds.length > 0 && !isHiddenByDefinition;
   const persistParameters = !cmds.some(isSensitiveCommand);
+  const legacyState = useMemo(() => {
+    if (!persistParameters) return undefined;
+    const mappings = definition?.key === "rgbicwwStripLight"
+      ? { brightness: "setBrightness", colorTemp: "setColorTemperature", color: "setColor" }
+      : definition?.key === "rgbicwwCeilingLight"
+        ? { brightness: "setMainLightBrightness", colorTemp: "setMainLightColorTemp", color: "setColorLightRGB" }
+        : definition?.key === "fan2Pro"
+          ? { fanSpeed: "setWindSpeed" }
+          : undefined;
+    if (!mappings) return undefined;
+
+    return {
+      namespace: definition?.key === "fan2Pro" ? "fan" : "light",
+      migrate: (storedValue: unknown) => {
+        if (!storedValue || typeof storedValue !== "object" || Array.isArray(storedValue)) return {};
+        const stored = storedValue as Record<string, unknown>;
+        const migrated: Record<string, unknown> = {};
+        for (const [legacyKey, commandKey] of Object.entries(mappings)) {
+          const value = stored[legacyKey];
+          const command = cmds.find((item) => (item.id ?? item.command) === commandKey);
+          if (value === undefined || !command?.parameter) continue;
+
+          const spec = command.parameter;
+          if (spec.type === "range" && typeof value === "number" && Number.isInteger(value) && value >= spec.min && value <= spec.max) {
+            migrated[commandKey] = value;
+          } else if (spec.type === "text" && typeof value === "string") {
+            const mappedValue = spec.mapValue ? spec.mapValue(value) : value;
+            if (!spec.validate || spec.validate(mappedValue)) migrated[commandKey] = mappedValue;
+          }
+        }
+        return migrated;
+      },
+    };
+  }, [cmds, definition?.key, persistParameters]);
   const defaultDynamicParams = useMemo(() => {
     const defaults: Record<string, any> = {};
     cmds.forEach((cmd) => {
@@ -62,7 +96,7 @@ export const DynamicControls: React.FC<DynamicControlsProps> = ({
     device.deviceId,
     "dynamicControls",
     defaultDynamicParams,
-    { persist: persistParameters, enabled: hasDynamicControls }
+    { persist: persistParameters, enabled: hasDynamicControls, legacyState }
   );
   const maxControlWidth = dense ? 360 : 520;
 

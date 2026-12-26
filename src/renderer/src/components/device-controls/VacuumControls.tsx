@@ -17,6 +17,17 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
   const range = getCommandRange(device.deviceType, "PowLevel");
   const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "vacuum", {
     vacuumPowerLevel: range?.defaultValue ?? range?.min ?? 0,
+  }, {
+    legacyState: {
+      namespace: "dynamicControls",
+      migrate: (storedValue) => {
+        if (!storedValue || typeof storedValue !== "object" || Array.isArray(storedValue)) return {};
+        const level = (storedValue as Record<string, unknown>).PowLevel;
+        return range && typeof level === "number" && Number.isInteger(level) && level >= range.min && level <= range.max
+          ? { vacuumPowerLevel: level }
+          : {};
+      },
+    },
   });
   const { vacuumPowerLevel } = draft;
 

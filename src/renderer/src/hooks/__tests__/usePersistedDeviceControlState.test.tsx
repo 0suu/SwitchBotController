@@ -15,6 +15,20 @@ describe("usePersistedDeviceControlState", () => {
     (window.electronStore.set as jest.Mock).mockResolvedValue({ success: true });
   });
 
+  it("discards a reverted edit before debounce and reads fresh data next time", async () => {
+    const useDraft = () => usePersistedDeviceControlState("device-cancel", "light", { color: "#ffffff" });
+    const first = renderHook(useDraft);
+    await act(flushMicrotasks);
+    act(() => first.result.current[1]({ color: "#123456" }));
+    act(() => first.result.current[1]({ color: "#ffffff" }));
+    first.unmount();
+    (window.electronStore.get as jest.Mock).mockResolvedValue({ color: "#abcdef" });
+    const second = renderHook(useDraft);
+    await act(flushMicrotasks);
+    expect(second.result.current[0].color).toBe("#abcdef");
+    expect(window.electronStore.set).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
@@ -149,6 +163,138 @@ describe("usePersistedDeviceControlState", () => {
     expect(window.electronStore.set).toHaveBeenLastCalledWith(
       "deviceControlDrafts.device-4.humidifier",
       { targetHumidify: 75 }
+    );
+  });
+
+  it("shows an edited value immediately when remounting the same draft key", async () => {
+    const options = {
+      brightness: 80,
+      color: "#ffffff",
+    };
+    const first = renderHook(() =>
+      usePersistedDeviceControlState("device-remount", "light", options)
+    );
+    await act(async () => { await flushMicrotasks(); });
+    act(() => {
+      first.result.current[1](current => ({ ...current, color: "#123456" }));
+    });
+
+    first.unmount();
+    (window.electronStore.get as jest.Mock).mockResolvedValue({
+      brightness: 80,
+      color: "#ffffff",
+    });
+    const second = renderHook(() =>
+      usePersistedDeviceControlState("device-remount", "light", options)
+    );
+    await act(async () => { await flushMicrotasks(); });
+
+    expect(second.result.current[0].color).toBe("#123456");
+    expect(window.electronStore.set).toHaveBeenCalledWith(
+      "deviceControlDrafts.device-remount.light",
+      { brightness: 80, color: "#123456" }
+    );
+  });
+
+  it("writes the final value when a pending write is reverted before its acknowledgement", async () => {
+    const { result } = renderHook(() =>
+      usePersistedDeviceControlState("device-revert", "light", { color: "#ffffff" })
+    );
+    await act(async () => { await flushMicrotasks(); });
+
+    let acknowledgeFirstWrite!: (value: { success: boolean }) => void;
+    (window.electronStore.set as jest.Mock)
+      .mockImplementationOnce(() => new Promise(resolve => { acknowledgeFirstWrite = resolve; }))
+      .mockResolvedValue({ success: true });
+
+    act(() => result.current[1]({ color: "#553312" }));
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+      await flushMicrotasks();
+    });
+    expect(window.electronStore.set).toHaveBeenCalledTimes(1);
+
+    act(() => result.current[1]({ color: "#ffffff" }));
+    await act(async () => { jest.advanceTimersByTime(250); });
+    await act(async () => { acknowledgeFirstWrite({ success: true }); await flushMicrotasks(); });
+
+    expect(window.electronStore.set).toHaveBeenNthCalledWith(
+      1,
+      "deviceControlDrafts.device-revert.light",
+      { color: "#553312" }
+    );
+    expect(window.electronStore.set).toHaveBeenNthCalledWith(
+      2,
+      "deviceControlDrafts.device-revert.light",
+      { color: "#ffffff" }
+    );
+  });
+
+  it("migrates a legacy draft only when the new namespace has no value", async () => {
+    (window.electronStore.get as jest.Mock).mockImplementation(async (key: string) =>
+      key === "deviceControlDrafts.device-migration.light"
+        ? { brightness: 42, colorTemp: 3500 }
+        : undefined
+    );
+    const { result } = renderHook(() =>
+      usePersistedDeviceControlState(
+        "device-migration",
+        "dynamicControls",
+        { setBrightness: 80, setColorTemperature: 4000 },
+        {
+          legacyState: {
+            namespace: "light",
+            migrate: (value: unknown) => {
+              if (!value || typeof value !== "object") return {};
+              const legacy = value as Record<string, unknown>;
+              return {
+                ...(typeof legacy.brightness === "number" ? { setBrightness: legacy.brightness } : {}),
+                ...(typeof legacy.colorTemp === "number" ? { setColorTemperature: legacy.colorTemp } : {}),
+              };
+            },
+          },
+        }
+      )
+    );
+
+    await act(async () => { await flushMicrotasks(); });
+    expect(result.current[0]).toEqual({ setBrightness: 42, setColorTemperature: 3500 });
+    expect(window.electronStore.get).toHaveBeenCalledWith(
+      "deviceControlDrafts.device-migration.dynamicControls"
+    );
+    expect(window.electronStore.get).toHaveBeenCalledWith(
+      "deviceControlDrafts.device-migration.light"
+    );
+
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+      await flushMicrotasks();
+    });
+    expect(window.electronStore.set).toHaveBeenCalledWith(
+      "deviceControlDrafts.device-migration.dynamicControls",
+      { setBrightness: 42, setColorTemperature: 3500 }
+    );
+  });
+
+  it("keeps the new namespace authoritative when it already has saved values", async () => {
+    (window.electronStore.get as jest.Mock).mockImplementation(async (key: string) =>
+      key === "deviceControlDrafts.device-current.dynamicControls"
+        ? { setBrightness: 65 }
+        : { brightness: 42 }
+    );
+    const { result } = renderHook(() =>
+      usePersistedDeviceControlState(
+        "device-current",
+        "dynamicControls",
+        { setBrightness: 80 },
+        { legacyState: { namespace: "light", migrate: () => ({ setBrightness: 42 }) } }
+      )
+    );
+    await act(async () => { await flushMicrotasks(); });
+
+    expect(result.current[0]).toEqual({ setBrightness: 65 });
+    expect(window.electronStore.get).not.toHaveBeenCalledWith(
+      "deviceControlDrafts.device-current.light"
     );
   });
 });

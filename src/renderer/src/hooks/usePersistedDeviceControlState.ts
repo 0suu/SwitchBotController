@@ -3,6 +3,9 @@ import { getDeviceControlDraftStorageKey } from "../components/device-controls/u
 
 const DEFAULT_DEBOUNCE_MS = 250;
 
+// A screen can remount before its predecessor's IPC write completes.
+const pendingDrafts = new Map<string, { value: unknown; done: Promise<boolean> }>();
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -45,11 +48,19 @@ export const usePersistedDeviceControlState = <T,>(
   deviceId: string,
   namespace: string,
   defaultValue: T,
-  options?: { debounceMs?: number; persist?: boolean; enabled?: boolean }
+  options?: {
+    debounceMs?: number;
+    persist?: boolean;
+    enabled?: boolean;
+    legacyState?: { namespace: string; migrate: (storedValue: unknown) => Partial<T> };
+  }
 ) => {
   const debounceMs = options?.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const persist = options?.persist !== false;
   const enabled = options?.enabled !== false;
+  const legacyState = options?.legacyState;
+  const legacyStateRef = useRef(legacyState);
+  legacyStateRef.current = legacyState;
   const storageKey = getDeviceControlDraftStorageKey(deviceId, namespace);
   const defaultValueRef = useRef(defaultValue);
   const latestStateRef = useRef(defaultValue);
@@ -57,22 +68,24 @@ export const usePersistedDeviceControlState = <T,>(
   const hydratedRef = useRef(false);
   const storageKeyRef = useRef(storageKey);
   const pendingUpdatesRef = useRef<Array<SetStateAction<T>>>([]);
-  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [state, setState] = useState<T>(defaultValue);
 
   defaultValueRef.current = defaultValue;
   latestStateRef.current = state;
   storageKeyRef.current = storageKey;
 
+  const hasChanges = useCallback((key: string) =>
+    !isEqualValue(latestStateRef.current, pendingDrafts.get(key)?.value ?? lastPersistedRef.current), []);
+
   const enqueuePersist = useCallback((key: string, value: T) => {
-    persistQueueRef.current = persistQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        const succeeded = await persistDeviceControlState(key, value);
-        if (succeeded && storageKeyRef.current === key) {
-          lastPersistedRef.current = value;
-        }
-      });
+    const previous = pendingDrafts.get(key);
+    const done = (previous?.done ?? Promise.resolve()).then(() => persistDeviceControlState(key, value));
+    const pending = { value, done };
+    pendingDrafts.set(key, pending);
+    void done.then(success => {
+      if (success && storageKeyRef.current === key) lastPersistedRef.current = value;
+      if (pendingDrafts.get(key) === pending) pendingDrafts.delete(key);
+    });
   }, []);
 
   useEffect(() => {
@@ -91,30 +104,39 @@ export const usePersistedDeviceControlState = <T,>(
       hydratedRef.current = true;
       lastPersistedRef.current = defaultValueRef.current;
       // Clear drafts written by older app versions for sensitive commands.
-      persistQueueRef.current = persistQueueRef.current
-        .catch(() => undefined)
-        .then(async () => {
-          try {
-            const result = await window.electronStore.delete(storageKey);
-            if (result && !result.success) {
-              console.error(
-                `Failed to clear device control draft for ${storageKey}:`,
-                result.error || "Unknown error"
-              );
-            }
-          } catch (error) {
-            console.error(`Failed to clear device control draft for ${storageKey}:`, error);
+      const clearDraft = async () => {
+        try {
+          await pendingDrafts.get(storageKey)?.done;
+          const result = await window.electronStore.delete(storageKey);
+          if (result && !result.success) {
+            console.error(
+              `Failed to clear device control draft for ${storageKey}:`,
+              result.error || "Unknown error"
+            );
           }
-        });
-      return () => {
-        cancelled = true;
+        } catch (error) {
+          console.error(`Failed to clear device control draft for ${storageKey}:`, error);
+        }
       };
+      void clearDraft();
+      return;
     }
 
     const loadPersistedState = async () => {
       try {
-        const storedValue = await window.electronStore.get(storageKey);
+        let storedValue = pendingDrafts.get(storageKey)?.value ?? await window.electronStore.get(storageKey);
         if (cancelled) return;
+        let needsMigration = false;
+        const migration = legacyStateRef.current;
+        if (storedValue === undefined && migration) {
+          const legacyKey = getDeviceControlDraftStorageKey(deviceId, migration.namespace);
+          const legacyValue = await window.electronStore.get(legacyKey);
+          if (cancelled) return;
+          if (legacyValue !== undefined) {
+            storedValue = migration.migrate(legacyValue);
+            needsMigration = isPlainObject(storedValue) && Object.keys(storedValue).length > 0;
+          }
+        }
         const persistedValue = resolveInitialValue(storedValue, defaultValueRef.current);
         let nextValue = persistedValue;
         for (const update of pendingUpdatesRef.current) {
@@ -124,7 +146,7 @@ export const usePersistedDeviceControlState = <T,>(
         }
         pendingUpdatesRef.current = [];
         latestStateRef.current = nextValue;
-        lastPersistedRef.current = persistedValue;
+        lastPersistedRef.current = needsMigration ? undefined : persistedValue;
         hydratedRef.current = true;
         setState(nextValue);
       } catch (error) {
@@ -149,13 +171,11 @@ export const usePersistedDeviceControlState = <T,>(
     return () => {
       cancelled = true;
     };
-  }, [enabled, persist, storageKey]);
+  }, [enabled, legacyState?.namespace, persist, storageKey]);
 
   useEffect(() => {
     if (!enabled || !persist || !hydratedRef.current) return undefined;
-    if (isEqualValue(latestStateRef.current, lastPersistedRef.current)) {
-      return undefined;
-    }
+    if (!hasChanges(storageKey)) return;
 
     const timeoutId = window.setTimeout(() => {
       const valueToPersist = latestStateRef.current;
@@ -165,29 +185,24 @@ export const usePersistedDeviceControlState = <T,>(
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [debounceMs, enabled, enqueuePersist, persist, state, storageKey]);
+  }, [debounceMs, enabled, enqueuePersist, hasChanges, persist, state, storageKey]);
 
   useEffect(() => {
-    const keyAtMount = storageKey;
     return () => {
       if (!enabled || !persist || !hydratedRef.current) return;
-      if (isEqualValue(latestStateRef.current, lastPersistedRef.current)) return;
-      const valueToPersist = latestStateRef.current;
-      enqueuePersist(keyAtMount, valueToPersist);
+      if (hasChanges(storageKey)) enqueuePersist(storageKey, latestStateRef.current);
     };
-  }, [enabled, enqueuePersist, persist, storageKey]);
+  }, [enabled, enqueuePersist, hasChanges, persist, storageKey]);
 
   const updateState = useCallback<Dispatch<SetStateAction<T>>>((update) => {
     if (!hydratedRef.current) {
       pendingUpdatesRef.current.push(update);
     }
-    setState((current) => {
-      const nextValue = typeof update === "function"
-        ? (update as (previous: T) => T)(current)
-        : update;
-      latestStateRef.current = nextValue;
-      return nextValue;
-    });
+    const nextValue = typeof update === "function"
+      ? (update as (previous: T) => T)(latestStateRef.current)
+      : update;
+    latestStateRef.current = nextValue;
+    setState(nextValue);
   }, []);
 
   return [state, updateState] as const;
