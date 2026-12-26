@@ -49,16 +49,12 @@ async function check() {
     'Array.from(document.querySelectorAll("button")).find(b => b.textContent === ' + JSON.stringify(label) + ').click()'
   );
   await window.loadURL(origin);
-  await waitFor('document.querySelector("input[type=search]") !== null');
+  const bulb = `document.querySelector('button[aria-label="Demo · Color Bulb"]')?.closest(".MuiCard-root")`;
+  await waitFor(`${bulb}?.innerText.toLowerCase().includes("power: on")`);
   assert.equal(await web.executeJavaScript('typeof window.require'), "undefined");
-  await web.executeJavaScript(`(() => {
-    const input = document.querySelector("input[type=search]");
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Color Bulb");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  })()`);
-  await waitFor('document.querySelectorAll(".MuiCard-root").length === 1 && document.body.innerText.includes("Demo · Color Bulb")');
-  await click("Off");
-  await waitFor('document.body.innerText.toLowerCase().includes("power: off")');
+  assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=search]").length'), 0);
+  await web.executeJavaScript(`Array.from(${bulb}.querySelectorAll("button")).find(b => b.textContent === "Off").click()`);
+  await waitFor(`${bulb}?.innerText.toLowerCase().includes("power: off")`);
   window.setContentSize(390, 800);
   await waitFor("window.innerWidth <= 390");
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
@@ -70,7 +66,7 @@ async function check() {
   await waitFor('document.documentElement.lang === "ja" && document.body.innerText.includes("ポーリング間隔")');
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
   assert.deepEqual(external, []);
-  console.log("Web bundle passed search, light control, settings, localization, and network isolation");
+  console.log("Web bundle passed device list, light control, settings, localization, and network isolation");
   clearTimeout(timeout);
   server.close();
   window.close();

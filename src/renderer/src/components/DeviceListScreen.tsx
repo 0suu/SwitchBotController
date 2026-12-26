@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
 import Button from "@mui/material/Button";
@@ -62,7 +61,6 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const error = useSelector(selectDevicesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const apiTokenSet = useSelector(selectHasCredentials);
-  const [query, setQuery] = useState("");
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -100,15 +98,6 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
     ),
     [orderedDevices]
   );
-
-  // Reordering always operates on the complete list, independent of search.
-  const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return filteredDevices;
-    return filteredDevices.filter(device =>
-      [device.deviceName, device.deviceType].some(value => value?.toLowerCase().includes(needle))
-    );
-  }, [filteredDevices, query]);
 
   const filteredDeviceMap = useMemo(() => {
     const map = new Map<string, AnyDevice>();
@@ -236,7 +225,6 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   };
 
   const startReorder = () => {
-    setQuery("");
     setReorderList(filteredDevices.map((device) => device.deviceId));
     setIsReorderMode(true);
   };
@@ -311,14 +299,6 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
         </Box>
       </Box>
 
-      {!isReorderMode && filteredDevices.length > 0 && (
-        <TextField fullWidth type="search" size="small" label={t("Filter devices")}
-          value={query} sx={{ mb: 3 }} onChange={event => setQuery(event.target.value)} />
-      )}
-      {!isReorderMode && filteredDevices.length > 0 && matches.length === 0 && (
-        <Typography role="status">{t("No matching devices")}</Typography>
-      )}
-
       {isReorderMode && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {t("Drag cards by the handle to reorder. Press Done to save.")}
@@ -350,7 +330,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
               ? reorderList
                 .map((deviceId) => filteredDeviceMap.get(deviceId))
                 .filter((device): device is AnyDevice => !!device)
-              : matches
+              : filteredDevices
             ).map((device) => (
               <motion.div variants={itemVariants} layout={shouldAnimateLayout} key={device.deviceId}>
                 <Box

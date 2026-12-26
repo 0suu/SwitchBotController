@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { DeviceListScreen } from "../DeviceListScreen";
@@ -19,22 +19,15 @@ function makeStore() {
   return store;
 }
 
-it("shows every device and keeps the full order when reordering from filtered results", async () => {
+it("shows all devices without search or pagination and keeps the full order when reordering", () => {
   const store = makeStore();
   render(<Provider store={store}><DeviceListScreen onDeviceSelect={jest.fn()} /></Provider>);
-  const search = screen.getByRole("searchbox");
+  expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.getAllByText(/^Room \d+$/)).toHaveLength(deviceList.length);
   expect(screen.queryByRole("button", { name: /Show more devices/ })).toBeNull();
   expect(screen.getByText("Room 12")).toBeInTheDocument();
-  fireEvent.change(search, { target: { value: "unknown" } });
-  expect(screen.getByRole("status")).toHaveTextContent("No matching devices");
-  fireEvent.change(search, { target: { value: "room" } });
-  expect(screen.getAllByText(/^Room \d+$/)).toHaveLength(deviceList.length);
-  fireEvent.change(search, { target: { value: " pLuS " } });
-  await waitFor(() => expect(screen.queryByText("Room 1")).toBeNull());
-  expect(screen.getByText("Room 12")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Reorder" }));
-  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.getAllByText(/^Room \d+$/)).toHaveLength(deviceList.length);
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(store.getState().devices.deviceOrder).toEqual(deviceList.map(d => d.deviceId));
 });
