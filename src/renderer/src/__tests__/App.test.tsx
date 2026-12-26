@@ -91,3 +91,56 @@ it("keeps manual refresh available with automatic polling off", async () => {
   expect(bridge.getDevices).toHaveBeenCalledTimes(2);
   expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(14);
 });
+
+it("refreshes external scene changes once per visit even in Strict Mode", async () => {
+  const scene = (sceneName: string) => ({
+    success: true, data: { statusCode: 100, body: [{ sceneId: "night", sceneName }] },
+  });
+  bridge.getScenes.mockResolvedValueOnce(scene("Old name")).mockResolvedValueOnce(scene("New name"));
+  await start(0);
+  const openScenes = () => fireEvent.click(screen.getByRole("button", { name: "Scenes" }));
+  await act(async () => { openScenes(); });
+  expect(screen.getByText("Old name")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+  await act(async () => { openScenes(); });
+  expect(bridge.getScenes).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("New name")).toBeInTheDocument();
+  expect(screen.queryByText("Old name")).toBeNull();
+});
+
+it.each(["success", "failure"])(
+  "retries scenes once after a prior %s request finishes during a later visit",
+  async outcome => {
+    const scene = (sceneName: string) => ({
+      success: true, data: { statusCode: 100, body: [{ sceneId: "night", sceneName }] },
+    });
+    let resolveFirst!: (value: ReturnType<typeof scene>) => void;
+    let rejectFirst!: (error: Error) => void;
+    const firstRequest = new Promise<ReturnType<typeof scene>>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
+    });
+    bridge.getScenes
+      .mockImplementationOnce(() => firstRequest)
+      .mockResolvedValueOnce(scene("New name"));
+    await start(0);
+    const openScenes = async () => {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Scenes" })); });
+    };
+
+    await openScenes();
+    expect(bridge.getScenes).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+    await openScenes();
+    expect(bridge.getScenes).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      if (outcome === "success") resolveFirst(scene("Old name"));
+      else rejectFirst(new Error("temporarily offline"));
+      await firstRequest.catch(() => undefined);
+    });
+    await screen.findByText("New name");
+    expect(bridge.getScenes).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Old name")).toBeNull();
+  }
+);
