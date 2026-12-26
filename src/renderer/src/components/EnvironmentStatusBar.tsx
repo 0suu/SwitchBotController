@@ -1,5 +1,4 @@
-import React, { useSyncExternalStore, useState } from "react";
-import { useMemo } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { shallowEqual, useDispatch, useSelector } from "react-redux";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -61,7 +60,6 @@ export const EnvironmentStatusBar: React.FC = () => {
     });
     return next;
   }, shallowEqual);
-  const devicesById = useMemo(() => new Map(devices.map((device) => [device.deviceId, device])), [devices]);
   const candidatesById = useMemo(() => new Map(candidateDevices.map((device) => [device.deviceId, device])), [candidateDevices]);
 
   // Nothing to show if no pin-eligible devices exist
@@ -75,16 +73,23 @@ export const EnvironmentStatusBar: React.FC = () => {
     deviceId: string,
     fieldKey: string
   ): string | undefined => {
-    const device = devicesById.get(deviceId);
+    const device = candidatesById.get(deviceId);
     if (!device) return undefined;
     const statusFields = getStatusFieldsForDevice(device.deviceType);
     const field = statusFields.find((f) => f.key === fieldKey);
     if (!field) return undefined;
     const status = statusMap[deviceId];
-    const raw = status ? (status as any)[field.key] : undefined;
+    const raw = status?.[field.key];
     if (raw === undefined || raw === null) return undefined;
     const formatted = field.formatter ? field.formatter(raw, status) : raw;
-    return formatted === undefined || formatted === null ? undefined : String(formatted);
+    return formatted === undefined || formatted === null ? undefined : t(String(formatted));
+  };
+
+  const getPlugReading = (deviceId: string) => {
+    // JP reports a switch state as power, and US omits power altogether.
+    const power = getFormattedValue(deviceId, "power");
+    if (typeof statusMap[deviceId]?.power === "number" && power) return power;
+    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage") ?? power;
   };
 
   const hasClimateReadings = (deviceType?: string) =>
@@ -92,7 +97,7 @@ export const EnvironmentStatusBar: React.FC = () => {
 
   const getDeviceSummary = (deviceId: string, deviceType: string | undefined): string => {
     if (!hasClimateReadings(deviceType)) {
-      return getFormattedValue(deviceId, "power") ?? "—";
+      return getPlugReading(deviceId) ?? "—";
     }
     const temp = getFormattedValue(deviceId, "temperature");
     const hum = getFormattedValue(deviceId, "humidity");
@@ -117,13 +122,13 @@ export const EnvironmentStatusBar: React.FC = () => {
 
   const renderDeviceReadings = (deviceId: string, deviceType: string | undefined) => {
     if (!hasClimateReadings(deviceType)) {
-      const power = getFormattedValue(deviceId, "power");
-      if (!power) return null;
+      const reading = getPlugReading(deviceId);
+      if (!reading) return null;
       return (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.3 }}>
           <BoltIcon sx={{ fontSize: 18, color: "warning.main" }} />
           <Typography variant="body2" fontWeight="bold" noWrap>
-            {power}
+            {reading}
           </Typography>
         </Box>
       );
@@ -220,7 +225,7 @@ export const EnvironmentStatusBar: React.FC = () => {
             }}
           >
             {visibleDeviceReadings.map(({ device, readings }, idx) => (
-              <React.Fragment key={device.deviceId}>
+              <Fragment key={device.deviceId}>
                 {idx > 0 && (
                   <Divider
                     orientation="vertical"
@@ -231,7 +236,7 @@ export const EnvironmentStatusBar: React.FC = () => {
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0 }}>
                   {readings}
                 </Box>
-              </React.Fragment>
+              </Fragment>
             ))}
             {hiddenReadableCount > 0 && (
               <Typography variant="caption" color="text.secondary" noWrap>
@@ -278,15 +283,12 @@ export const EnvironmentStatusBar: React.FC = () => {
           );
         })}
         {pinnedIds.length > 0 && (
-          <>
-            <Divider />
-            <MenuItem onClick={handleClear}>
-              <ListItemIcon>
-                <CloseIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText>{t("Clear selection")}</ListItemText>
-            </MenuItem>
-          </>
+          <MenuItem onClick={handleClear} sx={{ borderTop: 1, borderColor: "divider" }}>
+            <ListItemIcon>
+              <CloseIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t("Clear selection")}</ListItemText>
+          </MenuItem>
         )}
       </Menu>
     </>
