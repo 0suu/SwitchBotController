@@ -15,6 +15,52 @@ describe("usePersistedDeviceControlState", () => {
     (window.electronStore.set as jest.Mock).mockResolvedValue({ success: true });
   });
 
+  it("does not retry an obsolete value during the next edit's debounce", async () => {
+    const { result } = renderHook(() =>
+      usePersistedDeviceControlState("newer", "light", { color: "#ffffff" })
+    );
+    await act(flushMicrotasks);
+    let fail!: (reply: { success: false }) => void;
+    (window.electronStore.set as jest.Mock).mockImplementationOnce(() =>
+      new Promise(resolve => { fail = resolve; })
+    );
+    act(() => result.current[1]({ color: "#123456" }));
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    act(() => result.current[1]({ color: "#654321" }));
+    await act(async () => { fail({ success: false }); });
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    expect((window.electronStore.set as jest.Mock).mock.calls.map(([, value]) => value.color))
+      .toEqual(["#123456", "#654321"]);
+  });
+
+  it("does not restart failed retries when the screen closes", async () => {
+    const panel = renderHook(() =>
+      usePersistedDeviceControlState("failed", "light", { color: "#ffffff" })
+    );
+    await act(flushMicrotasks);
+    (window.electronStore.set as jest.Mock).mockResolvedValue({ success: false });
+    act(() => panel.result.current[1]({ color: "#123456" }));
+    await act(() => jest.advanceTimersByTimeAsync(250));
+    panel.unmount();
+    await act(flushMicrotasks);
+    expect(window.electronStore.set).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the last saved color while the next screen reads it back", async () => {
+    const useDraft = () => usePersistedDeviceControlState("just-saved", "light", { color: "#ffffff" });
+    const first = renderHook(useDraft);
+    await act(flushMicrotasks);
+    act(() => first.result.current[1]({ color: "#123456" }));
+    first.unmount();
+    await act(flushMicrotasks);
+    let finish!: (value: unknown) => void;
+    (window.electronStore.get as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const second = renderHook(useDraft);
+    expect(second.result.current[0].color).toBe("#123456");
+    await act(async () => { finish({ color: "#654321" }); });
+    expect(second.result.current[0].color).toBe("#654321");
+  });
+
   it("retains the other migrated fields after a transient read failure", async () => {
     (window.electronStore.get as jest.Mock)
       .mockResolvedValueOnce(undefined)

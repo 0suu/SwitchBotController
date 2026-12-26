@@ -4,7 +4,9 @@ import { getDeviceControlDraftStorageKey } from "../components/device-controls/u
 const DEFAULT_DEBOUNCE_MS = 250;
 
 // A screen can remount before its predecessor's IPC write completes.
-const pendingDrafts = new Map<string, { value: unknown; done: Promise<boolean> }>();
+const pendingDrafts = new Map<string, { value: unknown; done: Promise<void>; retry: boolean }>();
+// Bridge a completed write and the next screen's read. Never substitute it for the read.
+let lastSavedDraft: { key: string; value: unknown } | undefined;
 // A user can also edit and leave before the initial read finishes.
 const finishingLoads = new Map<string, { value: unknown; done: Promise<void> }>();
 
@@ -70,7 +72,7 @@ export const usePersistedDeviceControlState = <T,>(
   const defaultValueRef = useRef(defaultValue);
   const [state, setState] = useState<T>(defaultValue);
   const latestStateRef = useRef(state);
-  const lastPersistedRef = useRef<unknown>(defaultValue);
+  const lastSubmittedRef = useRef<unknown>(defaultValue);
   const hydratedRef = useRef(false);
   const storageKeyRef = useRef(storageKey);
   const pendingUpdatesRef = useRef<Array<SetStateAction<T>> | null>(null);
@@ -79,21 +81,23 @@ export const usePersistedDeviceControlState = <T,>(
   storageKeyRef.current = storageKey;
 
   const hasChanges = useCallback((key: string) =>
-    !isEqualValue(latestStateRef.current, pendingDrafts.get(key)?.value ?? lastPersistedRef.current), []);
+    !isEqualValue(latestStateRef.current, pendingDrafts.get(key)?.value ?? lastSubmittedRef.current), []);
 
   const enqueuePersist = useCallback((key: string, value: T) => {
     const previous = pendingDrafts.get(key);
+    if (storageKeyRef.current === key) lastSubmittedRef.current = value;
     const done = (previous?.done ?? Promise.resolve()).then(async () => {
-      const success = await persistDeviceControlState(key, value);
-      if (success || pendingDrafts.get(key) !== pending) return success;
-      return persistDeviceControlState(key, value);
+      let success = await persistDeviceControlState(key, value);
+      if (!success && pending.retry && pendingDrafts.get(key) === pending) {
+        success = await persistDeviceControlState(key, value);
+      }
+      if (pendingDrafts.get(key) === pending) {
+        if (success) lastSavedDraft = { key, value };
+        pendingDrafts.delete(key);
+      }
     });
-    const pending = { value, done };
+    const pending = { value, done, retry: true };
     pendingDrafts.set(key, pending);
-    void done.then(success => {
-      if (success && storageKeyRef.current === key) lastPersistedRef.current = value;
-      if (pendingDrafts.get(key) === pending) pendingDrafts.delete(key);
-    });
   }, []);
 
   useEffect(() => {
@@ -102,7 +106,10 @@ export const usePersistedDeviceControlState = <T,>(
     const updates: Array<SetStateAction<T>> = [];
     pendingUpdatesRef.current = enabled && persist ? updates : null;
     const defaults = defaultValueRef.current;
-    const preview = enabled && persist ? finishingLoads.get(storageKey)?.value ?? pendingDrafts.get(storageKey)?.value : undefined;
+    const saved = lastSavedDraft?.key === storageKey ? lastSavedDraft.value : undefined;
+    const preview = enabled && persist
+      ? finishingLoads.get(storageKey)?.value ?? pendingDrafts.get(storageKey)?.value ?? saved
+      : undefined;
     latestStateRef.current = resolveInitialValue(preview, defaults);
     setState(latestStateRef.current);
 
@@ -110,7 +117,7 @@ export const usePersistedDeviceControlState = <T,>(
 
     if (!persist) {
       hydratedRef.current = true;
-      lastPersistedRef.current = defaultValueRef.current;
+      lastSubmittedRef.current = defaultValueRef.current;
       // Clear drafts written by older app versions for sensitive commands.
       const clearDraft = async () => {
         try {
@@ -155,6 +162,7 @@ export const usePersistedDeviceControlState = <T,>(
         return;
       }
 
+      if (lastSavedDraft?.key === storageKey) lastSavedDraft = undefined;
       const persistedValue = resolveInitialValue(storedValue, defaults);
       let nextValue = persistedValue;
       for (const update of updates) {
@@ -169,12 +177,7 @@ export const usePersistedDeviceControlState = <T,>(
       updates.length = 0;
       pendingUpdatesRef.current = null;
       latestStateRef.current = nextValue;
-      lastPersistedRef.current = needsMigration || pending ? undefined : persistedValue;
-      if (pending) {
-        void pending.done.then(success => {
-          if (!cancelled && success) lastPersistedRef.current = persistedValue;
-        });
-      }
+      lastSubmittedRef.current = needsMigration ? undefined : persistedValue;
       hydratedRef.current = true;
       setState(nextValue);
     };
@@ -217,9 +220,11 @@ export const usePersistedDeviceControlState = <T,>(
     const nextValue = typeof update === "function"
       ? (update as (previous: T) => T)(latestStateRef.current)
       : update;
+    const pending = pendingDrafts.get(storageKey);
+    if (pending && enabled && persist) pending.retry = isEqualValue(pending.value, nextValue);
     latestStateRef.current = nextValue;
     setState(nextValue);
-  }, []);
+  }, [enabled, persist, storageKey]);
 
   return [state, updateState] as const;
 };
