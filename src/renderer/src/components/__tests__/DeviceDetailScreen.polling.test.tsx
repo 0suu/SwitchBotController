@@ -4,6 +4,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { AnyDevice, DeviceStatusResponseBody } from "../../../../api/types";
 import { DeviceDetailScreen } from "../DeviceDetailScreen";
 import deviceReducer, {
+  fetchDevices,
   fetchDeviceStatus,
   pollAllDeviceStatuses,
 } from "../../store/slices/deviceSlice";
@@ -63,6 +64,8 @@ it("explains a skipped refresh without starting another request after a 429", as
   const { store, pendingReplies, getDeviceStatus } = startPoll();
   const poll = store.dispatch(pollAllDeviceStatuses());
   render(<Provider store={store}><DeviceDetailScreen deviceId="d" onBack={jest.fn()} /></Provider>);
+  expect(screen.getByText("Loading status...")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Refresh Status" })).toBeEnabled();
   await act(async () => {
     pendingReplies.get("a")!({ success: false, status: 429, error: "Rate limited" });
     for (const id of ["b", "c"]) {
@@ -72,6 +75,21 @@ it("explains a skipped refresh without starting another request after a 429", as
   });
   expect(getDeviceStatus).toHaveBeenCalledTimes(3);
   expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
+});
+
+it("explains why a newly added device has no status during rate limit backoff", () => {
+  const { store, getDeviceStatus } = startPoll();
+  store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
+  store.dispatch(pollAllDeviceStatuses.fulfilled(
+    { sessionGeneration: 1, rateLimited: true, skipped: [] }, "limited", undefined
+  ));
+  store.dispatch(fetchDevices.pending("list", undefined));
+  store.dispatch(fetchDevices.fulfilled(
+    { devices: [meter("added")], sessionGeneration: 1 }, "list", undefined
+  ));
+  render(<Provider store={store}><DeviceDetailScreen deviceId="added" onBack={jest.fn()} /></Provider>);
+  expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
+  expect(getDeviceStatus).not.toHaveBeenCalled();
 });
 
 it("keeps the last status visible and allows one manual refresh while the device is queued by a poll", async () => {

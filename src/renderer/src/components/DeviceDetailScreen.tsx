@@ -43,11 +43,15 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
   const status = useSelector((state: RootState) => deviceId ? selectDeviceStatusById(state, deviceId) : undefined);
   const statusMetadata = useSelector((state: RootState) => deviceId ? selectDeviceStatusMetadataById(state, deviceId) : undefined);
   const isLoadingStatus = useSelector((state: RootState) => !!(deviceId && state.devices.statusRequestIds[deviceId]));
-  const statusError = statusMetadata?.lastError || null;
+  const polling = useSelector((state: RootState) => state.devices.pollRequestId !== null);
+  const retryAt = useSelector((state: RootState) => state.devices.pollingRetryAt);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const isVirtualRemote = deviceDetails ? !!(deviceDetails as any).isInfraredRemote : false;
   const canFetchStatus = !!deviceDetails && supportsDeviceStatus(deviceDetails.deviceType, isVirtualRemote) &&
     (deviceDetails as any).enableCloudService !== false;
+  const waitingForStatus = canFetchStatus && isTokenValid && !status && !isLoadingStatus;
+  const statusError = statusMetadata?.lastError || (waitingForStatus && retryAt > Date.now() ? API_RATE_LIMIT_ERROR : null);
+  const showLoading = isLoadingStatus || (waitingForStatus && polling && !statusError);
   const [confirmationPreference, setConfirmationPreference] = useState<{
     deviceId: string | null;
     enabled: boolean;
@@ -262,7 +266,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
         </Alert>
       )}
 
-      {!isVirtualRemote && isLoadingStatus && (
+      {!isVirtualRemote && showLoading && (
         <Box sx={{ display: "flex", justifyContent: "center", my: status ? 1 : 4 }}>
           <CircularProgress size={status ? 20 : 40} />
           <Typography sx={{ ml: 2 }}>{t("Loading status...")}</Typography>

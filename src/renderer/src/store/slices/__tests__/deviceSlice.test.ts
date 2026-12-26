@@ -49,6 +49,21 @@ describe("device status state", () => {
     expect(state.deviceStatuses.a?.temperature).toBe(21);
   });
 
+  it("keeps the result of a returning device, whether queued or in flight", async () => {
+    const { store, polling, refresh, reply, requests } = startPoll(["a", "b", "c", "d"]);
+    refresh(["b", "c"]);
+    refresh(["a", "b", "c", "d"]);
+    reply("a", 24);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests()).toEqual(["a", "b", "c", "d"]);
+    reply("b");
+    reply("c");
+    reply("d", 27);
+    await polling;
+    expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(24);
+    expect(store.getState().devices.deviceStatuses.d?.temperature).toBe(27);
+  });
+
   it("drops an older response after a newer request for the same device", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, fetchDeviceStatus.pending("old-request", "a"));
