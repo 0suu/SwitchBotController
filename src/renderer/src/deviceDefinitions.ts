@@ -9,6 +9,7 @@ import {
   COMMAND_TURN_OFF,
   COMMAND_TURN_ON,
 } from "./constants/commandConstants";
+import { hexToRgbParameter } from "./utils/color";
 import type { CommandType } from "./constants/commandConstants";
 
 export type ParameterSpec =
@@ -40,6 +41,7 @@ export type ParameterSpec =
       helperText?: string;
       parseAsJson?: boolean;
       validate?: (value: string) => boolean;
+      mapValue?: (value: string) => string;
       multiline?: boolean;
     };
 
@@ -86,6 +88,17 @@ export interface DeviceDefinition {
 }
 
 export const normalizeDeviceType = (deviceType?: string) => typeof deviceType === "string" ? deviceType.trim().toLowerCase() : "";
+
+const rgbParameter: ParameterSpec = {
+  type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B",
+  helperText: "Enter #RRGGBB or R:G:B (0–255).",
+  validate: value => {
+    if (hexToRgbParameter(value)) return true;
+    const channels = value.split(":");
+    return channels.length === 3 && channels.every(channel => /^\d{1,3}$/.test(channel) && Number(channel) <= 255);
+  },
+  mapValue: value => hexToRgbParameter(value) ?? value,
+};
 
 /** Exact API deviceType values documented by SwitchBot API v1.1. */
 export const officialDeviceTypes = {
@@ -1462,7 +1475,7 @@ const definitions: DeviceDefinition[] = [
       ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
-      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: rgbParameter },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
     statusFields: [
@@ -1533,7 +1546,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Main Light Brightness", command: "setMainLightBrightness", parameter: { type: "range", min: 1, max: 100, defaultValue: 80 } },
       { label: "Main Light Color Temperature", command: "setMainLightColorTemp", parameter: { type: "range", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
       { label: "Color Light Brightness", command: "setColorLightBrightness", parameter: { type: "range", min: 1, max: 100, defaultValue: 80 } },
-      { label: "Color Light RGB", command: "setColorLightRGB", parameter: { type: "text", defaultValue: "255:255:255", required: true, placeholder: "R:G:B" } },
+      { label: "Color Light RGB", command: "setColorLightRGB", parameter: rgbParameter },
       { label: "Light Effect", command: "setLightEffect", parameter: { type: "text", required: true, parseAsJson: true, placeholder: '{"effectId":1}' } },
     ],
     statusFields: [

@@ -569,6 +569,7 @@ const ja: Dictionary = {
   "true": "はい",
   "false": "いいえ",
   "Error": "エラー",
+  "Enter #RRGGBB or R:G:B (0–255).": "#RRGGBB または R:G:B（各0～255）で入力してください。",
   "Type": "機種",
   "Filter devices": "機器名・種類で検索",
   "No matching devices": "該当する機器がありません。",
