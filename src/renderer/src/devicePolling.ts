@@ -3,12 +3,14 @@ import { supportsDeviceStatus } from "./deviceDefinitions";
 
 export const MAX_DAILY_API_REQUESTS = 10_000;
 export const DEFAULT_POLL_INTERVAL_SECONDS = 60;
+// The browser timer accepts a signed 32-bit delay in milliseconds.
+export const MAX_POLL_INTERVAL_SECONDS = Math.floor(2_147_483_647 / 1000);
 
 /** Keep roughly thirty percent of the official daily quota for user actions and list/scene requests. */
 export const RECOMMENDED_DAILY_STATUS_BUDGET = 7_000;
 
 export const isValidPollingInterval = (seconds: number): boolean =>
-  Number.isInteger(seconds) && seconds >= 0 && seconds <= 86_400;
+  Number.isInteger(seconds) && seconds >= 0 && seconds <= MAX_POLL_INTERVAL_SECONDS;
 
 export const getPollTargets = (devices: AnyDevice[]): AnyDevice[] =>
   devices.filter((device) =>

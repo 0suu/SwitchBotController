@@ -56,6 +56,17 @@ it("reuses the validated list and pauses polling while hidden, including repeate
   expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(21);
 });
 
+it("restores a two-day interval without polling early", async () => {
+  await start(172_800);
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.getByRole("spinbutton")).toHaveValue(172_800);
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  await act(() => jest.advanceTimersByTimeAsync(172_799_999));
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(7);
+  await act(() => jest.advanceTimersByTimeAsync(1));
+  expect(bridge.getDeviceStatus).toHaveBeenCalledTimes(14);
+});
+
 it("keeps every device accessible on returning from details or settings", async () => {
   const deviceList = Array.from({ length: 25 }, (_, i) => ({
     deviceId: String(i), deviceType: "Meter", deviceName: "Room " + i,
