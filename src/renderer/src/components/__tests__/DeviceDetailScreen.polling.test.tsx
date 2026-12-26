@@ -4,6 +4,10 @@ import { configureStore } from "@reduxjs/toolkit";
 import { AnyDevice, DeviceStatusResponseBody } from "../../../../api/types";
 import { DeviceDetailScreen } from "../DeviceDetailScreen";
 import deviceReducer, {
+  API_RATE_LIMIT_ERROR,
+  beginPolledStatusRequest,
+  completePolledStatusRequest,
+  endStatusPoll,
   fetchDevices,
   fetchDeviceStatus,
   pollAllDeviceStatuses,
@@ -44,12 +48,15 @@ function startPoll() {
   return { store, pendingReplies, getDeviceStatus };
 }
 
-it("retries a failed device when opening its detail while other requests are pending", async () => {
+it.each([true, false])("refreshes an already processed device on detail entry (first request succeeded %s)", async success => {
   const { store, pendingReplies, getDeviceStatus } = startPoll();
   const poll = store.dispatch(pollAllDeviceStatuses());
-  pendingReplies.get("a")!({ success: false, error: "Temporary error" });
+  pendingReplies.get("a")!(success
+    ? { success: true, data: { statusCode: 100, body: meterStatus("a", 21.5) } }
+    : { success: false, error: "Temporary error" });
   await new Promise(resolve => setTimeout(resolve, 0));
   render(<Provider store={store}><DeviceDetailScreen deviceId="a" onBack={jest.fn()} /></Provider>);
+  if (success) expect(screen.getByText("21.5°C")).toBeInTheDocument();
   expect(getDeviceStatus.mock.calls.map(([id]) => id)).toEqual(["a", "b", "c", "d", "a"]);
   await act(async () => {
     for (const id of ["a", "b", "c", "d"]) {
@@ -58,6 +65,23 @@ it("retries a failed device when opening its detail while other requests are pen
     await poll;
   });
   expect(screen.getByText("25.1°C")).toBeInTheDocument();
+});
+
+it("blocks another detail request as soon as a worker hits a rate limit", async () => {
+  const { store, pendingReplies, getDeviceStatus } = startPoll();
+  const poll = store.dispatch(pollAllDeviceStatuses());
+  pendingReplies.get("b")!({ success: false, error: "Temporary error" });
+  pendingReplies.get("a")!({ success: false, status: 429, error: "Rate limited" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  render(<Provider store={store}><DeviceDetailScreen deviceId="b" onBack={jest.fn()} /></Provider>);
+  expect(getDeviceStatus.mock.calls.filter(([id]) => id === "b")).toHaveLength(1);
+  await act(async () => {
+    for (const id of ["c", "d"]) {
+      pendingReplies.get(id)!({ success: true, data: { statusCode: 100, body: meterStatus(id, 20) } });
+    }
+    await poll;
+  });
+  expect(store.getState().devices.pollRateLimitAttempts).toBe(1);
 });
 
 it("explains a skipped refresh without starting another request after a 429", async () => {
@@ -77,19 +101,28 @@ it("explains a skipped refresh without starting another request after a 429", as
   expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
 });
 
-it("explains why a newly added device has no status during rate limit backoff", () => {
+it("waits out the rate limit before refreshing an unpolled device in detail", async () => {
+  jest.useFakeTimers();
   const { store, getDeviceStatus } = startPoll();
   store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
-  store.dispatch(pollAllDeviceStatuses.fulfilled(
-    { sessionGeneration: 1, rateLimited: true, skipped: [] }, "limited", undefined
-  ));
+  store.dispatch(beginPolledStatusRequest({ requestId: "limited", deviceId: "a" }));
+  store.dispatch(completePolledStatusRequest({
+    requestId: "limited", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+  }));
+  store.dispatch(endStatusPoll("limited"));
   store.dispatch(fetchDevices.pending("list", undefined));
   store.dispatch(fetchDevices.fulfilled(
     { devices: [meter("added")], sessionGeneration: 1 }, "list", undefined
   ));
   render(<Provider store={store}><DeviceDetailScreen deviceId="added" onBack={jest.fn()} /></Provider>);
   expect(screen.getByText(/API rate limit reached/)).toBeInTheDocument();
+  await act(() => jest.advanceTimersByTimeAsync(29_999));
   expect(getDeviceStatus).not.toHaveBeenCalled();
+  await act(() => jest.advanceTimersByTimeAsync(1));
+  expect(getDeviceStatus).toHaveBeenCalledTimes(1);
+  expect(getDeviceStatus).toHaveBeenCalledWith("added");
+  expect(screen.queryByText(/API rate limit reached/)).toBeNull();
+  jest.useRealTimers();
 });
 
 it("keeps the last status visible and allows one manual refresh while the device is queued by a poll", async () => {

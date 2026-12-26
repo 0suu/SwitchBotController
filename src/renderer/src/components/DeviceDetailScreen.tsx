@@ -72,11 +72,10 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
   useEffect(() => {
     if (deviceId && isTokenValid && canFetchStatus) {
       const devices = store.getState().devices;
-      const error = devices.deviceStatusMetadata[deviceId]?.lastError;
-      // Queued devices will be polled. Retry a failed request on entry unless the API is rate limited.
-      const retry = error && error !== API_RATE_LIMIT_ERROR;
-      if (!devices.statusRequestIds[deviceId] && Date.now() >= devices.pollingRetryAt &&
-          (devices.pollRequestId === null || retry)) {
+      // Leave queued requests to the poll, but refresh already processed devices on entry.
+      const queued = devices.pollRequestId !== null &&
+        devices.deviceStatusMetadata[deviceId]?.completedPollId !== devices.pollRequestId;
+      if (!queued && !devices.statusRequestIds[deviceId] && Date.now() >= devices.pollingRetryAt) {
         dispatch(fetchDeviceStatus(deviceId));
       }
       dispatch(clearDeviceCommandError(deviceId));
@@ -85,6 +84,18 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
       if (deviceId) dispatch(clearDeviceCommandError(deviceId));
     };
   }, [dispatch, deviceId, isTokenValid, canFetchStatus, store]);
+
+  useEffect(() => {
+    const delay = retryAt - Date.now();
+    if (!deviceId || !waitingForStatus || delay <= 0) return;
+    const timer = window.setTimeout(() => {
+      const devices = store.getState().devices;
+      if (devices.pollingRetryAt === retryAt && !devices.statusRequestIds[deviceId] && !devices.deviceStatuses[deviceId]) {
+        dispatch(fetchDeviceStatus(deviceId));
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [deviceId, dispatch, retryAt, store, waitingForStatus]);
 
   useEffect(() => {
     let isActive = true;
