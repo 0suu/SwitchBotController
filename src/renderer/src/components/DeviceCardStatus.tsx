@@ -142,8 +142,11 @@ export function getCardStatus(
     const { key } = field;
     const raw = status?.[key];
     if (field.detailOnly || raw == null || raw === "") continue;
-    const name = t(field.label ?? key);
     const isSwitch = switches.has(key);
+    // Respect the model's wattage format, but never coerce unknown switch codes to "Off".
+    const formatted = field.formatter && !isSwitch ? field.formatter(raw, status) : raw;
+    if (formatted == null) continue;
+    const name = t(field.label ?? key);
     if (isSwitch || key === "power" || lightPower.has(key)) {
       const on = powerState(raw, isSwitch);
       if (on !== undefined) {
@@ -160,9 +163,6 @@ export function getCardStatus(
         continue;
       }
     }
-    // Unknown switch codes must remain visible instead of being formatted as "Off".
-    const formatted = field.formatter && !isSwitch ? field.formatter(raw, status) : raw;
-    if (formatted == null) continue;
     const text = t(String(formatted));
     const label = `${name}: ${text}`;
 

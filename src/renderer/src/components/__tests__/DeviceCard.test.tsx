@@ -57,6 +57,11 @@ describe("DeviceCard", () => {
     }
   );
 
+  it("does not treat a malformed wattage as a second switch", () => {
+    renderCard("Plug Mini (EU)", { switchStatus: 0, power: "on" });
+    expect(screen.getByRole("img")).toHaveAccessibleName("Switch: Off");
+  });
+
   it("keeps relay channels identifiable and independent", () => {
     renderCard("Relay Switch 2PM", { switch1Status: 0, switch2Status: 1, switch1Power: 0, switch2Power: 12.5 });
     expect(screen.getByRole("img", { name: "Channel 1: Off" })).toHaveTextContent("1");
