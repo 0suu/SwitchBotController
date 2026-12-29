@@ -50,14 +50,35 @@ async function check() {
   );
   await window.loadURL(origin);
   const bulb = `document.querySelector('button[aria-label="Demo · Color Bulb"]')?.closest(".MuiCard-root")`;
-  await waitFor(`${bulb}?.innerText.toLowerCase().includes("power: on")`);
+  await waitFor(`!!${bulb}?.querySelector('[role="img"][aria-label="Power: On"]')`);
+  // A wrapped name or an additional battery reading must not shift the power badge.
+  const alignedPower = `(() => {
+    const centers = [...document.querySelectorAll('.MuiCard-root [role="img"]:is([aria-label="Power: On"], [aria-label="Power: Off"])')].map(badge => {
+      const rect = badge.getBoundingClientRect();
+      return rect.top + rect.height / 2 - badge.closest('.MuiCard-root').getBoundingClientRect().top;
+    });
+    return centers.length > 1 && Math.max(...centers) - Math.min(...centers) < 1;
+  })()`;
+  await waitFor(alignedPower);
   assert.equal(await web.executeJavaScript('typeof window.require'), "undefined");
   assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=search]").length'), 0);
   await web.executeJavaScript(`Array.from(${bulb}.querySelectorAll("button")).find(b => b.textContent === "Off").click()`);
-  await waitFor(`${bulb}?.innerText.toLowerCase().includes("power: off")`);
+  await waitFor(`!!${bulb}?.querySelector('[role="img"][aria-label="Power: Off"]')`);
   window.setContentSize(390, 800);
   await waitFor("window.innerWidth <= 390");
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
+  await waitFor(alignedPower);
+  await click("Reorder");
+  await waitFor(`(() => {
+    const card = ${bulb};
+    const handle = card?.closest('[draggable="true"]')?.querySelector('button[aria-label="Reorder"]');
+    const power = card?.querySelector('[aria-label="Power: Off"]');
+    if (!handle || !power) return false;
+    const a = handle.getBoundingClientRect();
+    const b = power.getBoundingClientRect();
+    return b.right <= a.left || b.top >= a.bottom;
+  })()`);
+  await click("Done");
   await click("Settings");
   await waitFor('document.body.innerText.includes("Polling Interval")');
   assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=password]").length'), 0);

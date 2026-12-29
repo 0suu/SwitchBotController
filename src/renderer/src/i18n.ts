@@ -576,6 +576,8 @@ const ja: Dictionary = {
   "type permanent/timeLimit/disposable/urgent; timestamps in seconds": "種類はpermanent、timeLimit、disposable、urgentのいずれか。時刻は秒単位です。",
   "Off timer": "オフタイマー",
   "Calibrated": "校正済み",
+  "Water base": "給水台",
+  "No leak": "水漏れなし",
   "Position": "位置",
   "Stuck": "引っかかり",
   "Latest Image": "最新の画像",

@@ -81,7 +81,9 @@ export interface DeviceDefinition {
   supportsEnvironmentStatus?: boolean;
   requiresOnOffConfirmation?: boolean;
   controlFamily?: "bot" | "plug" | "curtain" | "lock" | "ceilingLight" | "lighting" | "rgbLighting" | "humidifier" | "evaporativeHumidifier" | "fan" | "vacuumBasic";
-  icon?: "sensors" | "hub" | "light" | "plug" | "climate";
+  icon?: "sensors" | "hub" | "light" | "plug" | "climate" | "bot" | "curtain" | "shade" | "lock"
+    | "garage" | "fan" | "vacuum" | "keypad" | "remote" | "camera" | "doorbell" | "frame"
+    | "mic" | "pet" | "leak" | "contact" | "motion" | "purifier" | "thermostat" | "humidifier";
   commands?: DeviceCommandDefinition[];
   statusFields?: DeviceStatusField[];
   hide?: boolean;
@@ -192,10 +194,15 @@ const tempHumidityFields: DeviceStatusField[] = [
   },
 ];
 
+const wattageField: DeviceStatusField = {
+  key: "power", label: "Current power",
+  formatter: (v) => Number.isFinite(v) ? `${v.toFixed(1)} W` : undefined,
+};
+
 // Plug Mini JP/US report watts as "weight". JP "power" is the switch state.
 const plugMiniJpUsFields: DeviceStatusField[] = [
   { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-  { key: "weight", label: "Current power", formatter: (v) => (Number.isFinite(v) ? `${v.toFixed(1)} W` : undefined) },
+  { ...wattageField, key: "weight" },
   { key: "electricityOfDay", label: "Minutes Used Today", detailOnly: true, formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
   { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
 ];
@@ -249,6 +256,7 @@ const humidityPreset = (label: string, mode: number) => ({
 const definitions: DeviceDefinition[] = [
   {
     key: "bot",
+    icon: "bot",
     matchers: officialDeviceTypes.bot,
     supportsStatus: true,
     requiresOnOffConfirmation: true,
@@ -266,6 +274,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "curtain",
+    icon: "curtain",
     matchers: [...officialDeviceTypes.curtain, "Curtain 3", "Curtain 4", "WoCurtain", "WoCurtain3", "WoCurtain4"],
     supportsStatus: true,
     controlFamily: "curtain",
@@ -298,6 +307,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "blindTilt",
+    icon: "shade",
     matchers: officialDeviceTypes.blindTilt,
     supportsStatus: true,
     commands: [
@@ -326,6 +336,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "rollerShade",
+    icon: "shade",
     matchers: officialDeviceTypes.rollerShade,
     supportsStatus: true,
     commands: [
@@ -344,6 +355,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lock",
+    icon: "lock",
     matchers: [...officialDeviceTypes.lock, "Lock", "Lock Pro", "WoLock", "WoLockPro"],
     supportsStatus: true,
     controlFamily: "lock",
@@ -361,6 +373,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockMatter",
+    icon: "lock",
     matchers: [
       ...officialDeviceTypes.lockMatter,
       "Lock Pro Matter Enabled", "WoLock Pro Matter Enabled", "WoLockProWifi",
@@ -383,6 +396,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockUltra",
+    icon: "lock",
     matchers: [...officialDeviceTypes.lockUltra, "Lock Ultra"],
     supportsStatus: true,
     controlFamily: "lock",
@@ -401,6 +415,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockUltraMax",
+    icon: "lock",
     matchers: [...officialDeviceTypes.lockUltraMax, "Lock Ultra Max"],
     supportsStatus: true,
     controlFamily: "lock",
@@ -418,6 +433,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockLite",
+    icon: "lock",
     matchers: [...officialDeviceTypes.lockLite, "WoLockLite"],
     supportsStatus: true,
     controlFamily: "lock",
@@ -434,6 +450,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "lockVision",
+    icon: "lock",
     matchers: officialDeviceTypes.lockVision,
     supportsStatus: true,
     controlFamily: "lock",
@@ -471,7 +488,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "power", label: "Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      wattageField,
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "usedElectricity", label: "Used Electricity" },
       { key: "onlineStatus", label: "Online" },
@@ -502,7 +519,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "power", label: "Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      wattageField,
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "usedElectricity", label: "Used Electricity" },
     ],
@@ -519,7 +536,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "power", label: "Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      wattageField,
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "usedElectricity", label: "Used Electricity" },
       { key: "onlineStatus", label: "Online" },
@@ -571,7 +588,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "power", label: "Current power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      wattageField,
       { key: "usedElectricity", label: "Used Electricity" },
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
@@ -602,7 +619,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "power", label: "Current power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
+      wattageField,
       { key: "usedElectricity", label: "Used Electricity" },
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
     ],
@@ -655,6 +672,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "garageDoor",
+    icon: "garage",
     matchers: officialDeviceTypes.garageDoor,
     supportsStatus: true,
     commands: [
@@ -668,7 +686,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "humidifier",
-    icon: "climate",
+    icon: "humidifier",
     matchers: officialDeviceTypes.humidifier,
     supportsStatus: true,
     controlFamily: "humidifier",
@@ -702,7 +720,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "evaporativeHumidifier",
-    icon: "climate",
+    icon: "humidifier",
     matchers: [
       ...officialDeviceTypes.evaporativeHumidifier,
       "Evaporative Humidifier", "Evaporative Humidifier (Auto-refill)",
@@ -749,7 +767,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "airPurifier",
-    icon: "climate",
+    icon: "purifier",
     matchers: officialDeviceTypes.airPurifier,
     supportsStatus: true,
     commands: [
@@ -786,7 +804,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "smartRadiator",
-    icon: "climate",
+    icon: "thermostat",
     matchers: [...officialDeviceTypes.smartRadiator, "Smart Radiato Thermostat"],
     supportsStatus: true,
     commands: [
@@ -818,7 +836,7 @@ const definitions: DeviceDefinition[] = [
   {
     key: "smartFan",
     legacyOnly: true,
-    icon: "climate",
+    icon: "fan",
     matchers: ["Smart Fan"],
     supportsStatus: true,
     // The original Smart Fan uses one comma-separated command, unlike circulator fans.
@@ -845,7 +863,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "fan",
-    icon: "climate",
+    icon: "fan",
     matchers: [...officialDeviceTypes.fan, "Fan", "Standing Circulator Fan", "WoFan2"],
     supportsStatus: true,
     controlFamily: "fan",
@@ -904,6 +922,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumBasic",
+    icon: "vacuum",
     matchers: [...officialDeviceTypes.vacuumBasic, "Mini Robot Vacuum K10+", "Mini Robot Vacuum K10+ Pro"],
     supportsStatus: true,
     controlFamily: "vacuumBasic",
@@ -925,6 +944,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumAdvancedK20",
+    icon: "vacuum",
     matchers: [
       ...officialDeviceTypes.vacuumAdvancedK20,
       "Multitasking Household Robot", "Multitasking Household Robot K20+ Pro",
@@ -965,6 +985,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumAdvancedK10Combo",
+    icon: "vacuum",
     matchers: [...officialDeviceTypes.vacuumAdvancedK10Combo, "K10+ Pro Combo"],
     supportsStatus: true,
     commands: [
@@ -1001,6 +1022,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumS10S20",
+    icon: "vacuum",
     matchers: [...officialDeviceTypes.vacuumS10S20, "Floor Cleaning Robot S10", "Floor Cleaning Robot S20", "S20"],
     supportsStatus: true,
     commands: [
@@ -1052,6 +1074,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumK11",
+    icon: "vacuum",
     matchers: [
       ...officialDeviceTypes.vacuumK11,
       "K11+", "K11+ Pro", "Robot Vacuum K11+", "Robot Vacuum K11+ Pro",
@@ -1236,7 +1259,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "waterLeak",
-    icon: "sensors",
+    icon: "leak",
     matchers: [...officialDeviceTypes.waterLeak, "Water Leak Detector"],
     supportsStatus: true,
     statusFields: [
@@ -1307,6 +1330,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "videoDoorbell",
+    icon: "doorbell",
     matchers: officialDeviceTypes.videoDoorbell,
     supportsStatus: true,
     commands: [
@@ -1320,12 +1344,14 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "keypad",
+    icon: "keypad",
     matchers: [...officialDeviceTypes.keypad, "WoKeypad"],
     supportsStatus: true,
     commands: keyManagementCommands,
   },
   {
     key: "keypadWithBattery",
+    icon: "keypad",
     matchers: [...officialDeviceTypes.keypadWithBattery, "WoKeypadTouch"],
     supportsStatus: true,
     commands: keyManagementCommands,
@@ -1367,6 +1393,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "vacuumS30",
+    icon: "vacuum",
     matchers: [...officialDeviceTypes.vacuumS30, "Floor Cleaning Robot S30"],
     supportsStatus: true,
     commands: [
@@ -1401,7 +1428,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "fan2Pro",
-    icon: "climate",
+    icon: "fan",
     matchers: officialDeviceTypes.fan2Pro,
     supportsStatus: true,
     commands: [
@@ -1580,7 +1607,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "motionSensor",
-    icon: "sensors",
+    icon: "motion",
     matchers: officialDeviceTypes.motionSensor,
     supportsStatus: true,
     statusFields: [
@@ -1591,7 +1618,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "contactSensor",
-    icon: "sensors",
+    icon: "contact",
     matchers: officialDeviceTypes.contactSensor,
     supportsStatus: true,
     statusFields: [
@@ -1603,7 +1630,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "presenceSensor",
-    icon: "sensors",
+    icon: "motion",
     matchers: officialDeviceTypes.presenceSensor,
     supportsStatus: true,
     statusFields: [
@@ -1614,12 +1641,14 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "remoteButton",
+    icon: "remote",
     matchers: officialDeviceTypes.remoteButton,
     supportsStatus: false,
     hide: true,
   },
   {
     key: "universalRemote",
+    icon: "remote",
     matchers: [...officialDeviceTypes.universalRemote, "Universal Remote"],
     supportsStatus: true,
     statusFields: [
@@ -1629,6 +1658,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "camera",
+    icon: "camera",
     matchers: officialDeviceTypes.camera,
     supportsStatus: true,
     statusFields: [
@@ -1639,12 +1669,14 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "outdoorCamera3K",
+    icon: "camera",
     matchers: officialDeviceTypes.outdoorCamera3K,
     supportsStatus: true,
     statusFields: [{ key: "latestImage", label: "Latest Image" }],
   },
   {
     key: "solarCamera2K",
+    icon: "camera",
     matchers: officialDeviceTypes.solarCamera2K,
     supportsStatus: true,
     commands: [
@@ -1659,12 +1691,14 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "cameraNoStatus",
+    icon: "camera",
     matchers: [...officialDeviceTypes.cameraNoStatus, "Pan Tilt Cam"],
     supportsStatus: false,
     hide: true,
   },
   {
     key: "visionDoorbell",
+    icon: "doorbell",
     matchers: officialDeviceTypes.visionDoorbell,
     supportsStatus: true,
     statusFields: [
@@ -1674,12 +1708,14 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "videoDoorbellAddonMonitor",
+    icon: "doorbell",
     matchers: officialDeviceTypes.videoDoorbellAddonMonitor,
     supportsStatus: false,
     hide: true,
   },
   {
     key: "legacyHub",
+    icon: "hub",
     matchers: officialDeviceTypes.legacyHub,
     supportsStatus: false,
     hide: true,
@@ -1730,6 +1766,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "aiArtFrame",
+    icon: "frame",
     matchers: officialDeviceTypes.aiArtFrame,
     supportsStatus: true,
     commands: [
@@ -1746,6 +1783,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "aiArtFrame2",
+    icon: "frame",
     matchers: officialDeviceTypes.aiArtFrame2,
     supportsStatus: true,
     commands: [
@@ -1763,6 +1801,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "kataFriends",
+    icon: "pet",
     matchers: officialDeviceTypes.kataFriends,
     supportsStatus: true,
     commands: [
@@ -1784,6 +1823,7 @@ const definitions: DeviceDefinition[] = [
   },
   {
     key: "aiMindClip",
+    icon: "mic",
     matchers: officialDeviceTypes.aiMindClip,
     supportsStatus: true,
     statusFields: [
