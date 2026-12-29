@@ -269,14 +269,9 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   return (
     <Container maxWidth="xl" sx={{ mt: 2 }}>
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 3 }}>
-        <Box>
-          <Typography variant="h4" component="h1" fontWeight="bold" gutterBottom>
-            {t("Device List")}
-          </Typography>
-          <Typography variant="body1" color="text.secondary">
-            {t("Manage and control your SwitchBot devices")}
-          </Typography>
-        </Box>
+        <Typography variant="h4" component="h1" fontWeight="bold">
+          {t("Device List")}
+        </Typography>
         <Box sx={{ display: "flex", gap: 1 }}>
           <Button
             variant={isReorderMode ? "contained" : "outlined"}

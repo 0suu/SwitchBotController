@@ -358,7 +358,6 @@ const ja: Dictionary = {
   "Device Status": "機器の状態",
   "Status API is not available for this device type.": "この機種では状態を取得できません。",
   "Last successful update:": "最終取得日時",
-  "Manage and control your SwitchBot devices": "SwitchBotデバイスの状態を確認・操作できます。",
   "Demo mode": "デモモードです。機器やアカウントには接続しません。",
   "Test saved connection": "保存済みの接続を確認",
   "Only refresh on startup and by request": "起動時と手動更新時のみ状態を取得します。",
