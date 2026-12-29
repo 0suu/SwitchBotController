@@ -7,6 +7,12 @@ import devices, { fetchDeviceStatus } from "../../store/slices/deviceSlice";
 import settings, { setLanguage, setPinnedEnvironmentDeviceIds } from "../../store/slices/settingsSlice";
 
 it.each([
+  ["Plug Mini (JP)", { power: "on", weight: 408.2, voltage: 100, electricCurrent: 4267 }, "408.2 W"],
+  ["WoPlugJP", { power: "off", weight: 0, electricityOfDay: 120, electricCurrent: 0 }, "0.0 W"],
+  ["Plug Mini (US)", { weight: 24, voltage: 120, electricCurrent: 500 }, "24.0 W"],
+  ["WoPlugUS", { weight: 3.5 }, "3.5 W"],
+  ["Plug Mini (JP)", { power: "on", weight: null, electricCurrent: 500 }, "500 mA"],
+  ["Plug Mini (US)", { weight: "unknown", electricCurrent: 500 }, "500 mA"],
   ["Plug Mini (US)", { voltage: 120, electricCurrent: 500 }, "500 mA"],
   ["WoPlugUS", { voltage: 120, electricCurrent: 0 }, "0 mA"],
   ["Plug Mini (JP)", { voltage: 100, power: "on", electricCurrent: 350 }, "350 mA"],

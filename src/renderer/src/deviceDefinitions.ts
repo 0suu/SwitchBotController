@@ -192,6 +192,14 @@ const tempHumidityFields: DeviceStatusField[] = [
   },
 ];
 
+// Plug Mini JP/US report watts as "weight". JP "power" is the switch state.
+const plugMiniJpUsFields: DeviceStatusField[] = [
+  { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
+  { key: "weight", label: "Current power", formatter: (v) => (Number.isFinite(v) ? `${v.toFixed(1)} W` : undefined) },
+  { key: "electricityOfDay", label: "Minutes Used Today", detailOnly: true, formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
+  { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
+];
+
 const onOffCommands: DeviceCommandDefinition[] = [
   { label: "Turn On", command: COMMAND_TURN_ON },
   { label: "Turn Off", command: COMMAND_TURN_OFF },
@@ -526,13 +534,7 @@ const definitions: DeviceDefinition[] = [
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
     commands: powerCommands,
-    statusFields: [
-      { key: "power", label: "Power" },
-      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "weight", label: "Daily Power" },
-      { key: "electricityOfDay", label: "Minutes Used Today", detailOnly: true, formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
-      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
-    ],
+    statusFields: [{ key: "power", label: "Power" }, ...plugMiniJpUsFields],
   },
   {
     key: "plugMiniUs",
@@ -543,12 +545,7 @@ const definitions: DeviceDefinition[] = [
     requiresOnOffConfirmation: true,
     controlFamily: "plug",
     commands: powerCommands,
-    statusFields: [
-      { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
-      { key: "weight", label: "Daily Power" },
-      { key: "electricityOfDay", label: "Minutes Used Today", detailOnly: true, formatter: (v) => (typeof v === "number" ? `${v} min` : undefined) },
-      { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
-    ],
+    statusFields: plugMiniJpUsFields,
   },
   {
     key: "relaySwitchSingle",
