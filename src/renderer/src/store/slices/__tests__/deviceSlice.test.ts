@@ -272,6 +272,45 @@ describe("device status state", () => {
     expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBeNull();
   });
 
+  it("shares a late 429 and drops reads started before a deferred post-command refresh", async () => {
+    const store = configureStore({ reducer: { devices: deviceReducer, settings: () => ({ isTokenValidated: true }) } });
+    store.dispatch(setDevices([device("a"), device("b")]));
+    store.dispatch(fetchDeviceStatus.pending("old", "b"));
+    store.dispatch(fetchDeviceStatus.pending("new", "b"));
+    store.dispatch(fetchDeviceStatus.rejected(Error("limited"), "old", "b", {
+      deviceId: "b", error: API_RATE_LIMIT_ERROR, rateLimited: true, sessionGeneration: 1,
+    }));
+    expect(store.getState().devices.pollingRetryAt).toBeGreaterThan(Date.now());
+    expect(store.getState().devices.statusRequestIds.b).toBe("new");
+    store.dispatch(fetchDeviceStatus.pending("before", "a"));
+    await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+    store.dispatch(fetchDeviceStatus.fulfilled(
+      { deviceId: "a", status: status("a", 18), sessionGeneration: 1 }, "before", "a"
+    ));
+    expect(store.getState().devices.deviceStatuses.a).toBeUndefined();
+    expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBe(API_RATE_LIMIT_ERROR);
+    const clock = jest.spyOn(Date, "now").mockReturnValue(store.getState().devices.pollingRetryAt + 1);
+    try {
+      store.dispatch(fetchDeviceStatus.pending("retry", "a"));
+      store.dispatch(fetchDeviceStatus.fulfilled(
+        { deviceId: "a", status: status("a", 23), sessionGeneration: 1 }, "retry", "a"
+      ));
+      expect(store.getState().devices.pollRateLimitAttempts).toBe(0);
+      expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(23);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("clears a stale list error on a successful connection test", () => {
+    let state = deviceReducer(undefined, setDevices([device("a")]));
+    state = deviceReducer(state, fetchDevices.pending("list", undefined));
+    state = deviceReducer(state, fetchDevices.rejected(Error("offline"), "list", undefined, "offline"));
+    expect(state.error).toBe("offline");
+    state = deviceReducer(state, sessionRefreshed({ deviceList: [device("a")], infraredRemoteList: [] }));
+    expect(state.error).toBeNull();
+  });
+
   function startPoll(ids: string[]) {
     const replies = new Map<string, (value: unknown) => void>();
     const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;

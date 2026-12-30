@@ -89,6 +89,7 @@ function finishStatus(state: DeviceState, requestId: string, sessionGeneration: 
   if (sessionGeneration !== state.sessionGeneration || state.statusRequestIds[deviceId] !== requestId) return;
   delete state.statusRequestIds[deviceId];
   if (status) {
+    if (!state.pollRequestId && Date.now() >= state.pollingRetryAt) state.pollRateLimitAttempts = 0;
     state.deviceStatuses[deviceId] = status;
     state.deviceStatusMetadata[deviceId] = { lastFetched: Date.now(), lastError: null, completedPollId: state.pollRequestId };
   } else if (error) {
@@ -102,6 +103,7 @@ function finishStatus(state: DeviceState, requestId: string, sessionGeneration: 
 
 function applyDeviceList(state: DeviceState, devices: AnyDevice[]) {
   state.devices = devices;
+  state.error = null;
   // An omitted device may return during the same poll. Only explicit disablement invalidates its data.
   for (const device of devices) {
     if (!("enableCloudService" in device) || device.enableCloudService !== false) continue;
@@ -314,7 +316,9 @@ export const deviceSlice = createSlice({
       action: PayloadAction<{ deviceId: string; sessionGeneration: number }>
     ) => {
       const { deviceId, sessionGeneration } = action.payload;
-      if (state.sessionGeneration !== sessionGeneration || state.pollingRetryAt <= Date.now()) return;
+      if (state.sessionGeneration !== sessionGeneration) return;
+      // An in-flight read started before the command can no longer confirm its result.
+      delete state.statusRequestIds[deviceId];
       const previous = state.deviceStatusMetadata[deviceId];
       state.deviceStatusMetadata[deviceId] = {
         ...previous,
@@ -404,8 +408,7 @@ export const deviceSlice = createSlice({
         const { requestId, arg: deviceId } = action.meta;
         const payload = action.payload as { deviceId: string; error: string; rateLimited?: boolean; sessionGeneration: number } | undefined;
         if (payload) {
-          if (payload.rateLimited && payload.sessionGeneration === state.sessionGeneration &&
-              state.statusRequestIds[deviceId] === requestId) {
+          if (payload.rateLimited && payload.sessionGeneration === state.sessionGeneration) {
             applyRateLimitWait(state);
           }
           finishStatus(state, requestId, payload.sessionGeneration, payload);
