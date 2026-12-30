@@ -7,6 +7,7 @@ import { sessionChanged, sessionRefreshed } from "../session";
 
 export interface SettingsState {
   hasCredentials: boolean;
+  unsavedPreferences: "failed" | "retrying" | null;
   isTokenValidated: boolean;
   authBusy: boolean;
   initialized: boolean;
@@ -20,6 +21,7 @@ export interface SettingsState {
 
 const initialState: SettingsState = {
   hasCredentials: isMockMode,
+  unsavedPreferences: null,
   isTokenValidated: false,
   authBusy: false,
   initialized: false,
@@ -57,6 +59,9 @@ const settingsSlice = createSlice({
     setPinnedEnvironmentDeviceIds(state, { payload }: PayloadAction<string[]>) {
       state.pinnedEnvironmentDeviceIds = payload;
     },
+    setUnsavedPreferences(state, { payload }: PayloadAction<SettingsState["unsavedPreferences"]>) {
+      state.unsavedPreferences = payload;
+    },
   },
   extraReducers: builder => {
     builder.addCase(sessionChanged, (state, { payload }) => {
@@ -71,7 +76,7 @@ const settingsSlice = createSlice({
 });
 
 const { started, restored, finished } = settingsSlice.actions;
-export const { setLanguage, setTheme, setPollingInterval, setPinnedEnvironmentDeviceIds } = settingsSlice.actions;
+export const { setLanguage, setTheme, setPollingInterval, setPinnedEnvironmentDeviceIds, setUnsavedPreferences } = settingsSlice.actions;
 
 // Only user edits generate writes. Restore and migration never call these actions.
 export function preferenceChange(action: unknown): [string, unknown] | undefined {

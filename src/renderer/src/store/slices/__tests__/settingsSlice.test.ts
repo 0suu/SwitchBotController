@@ -5,8 +5,12 @@ import settings, {
 } from "../settingsSlice";
 import devices, { fetchDevices, sendDeviceCommand } from "../deviceSlice";
 import scenes, { executeScene } from "../sceneSlice";
+import { createPreferencePersistenceMiddleware } from "../../store";
 
-const makeStore = () => configureStore({ reducer: { settings, devices, scenes } });
+const makeStore = () => configureStore({
+  reducer: { settings, devices, scenes },
+  middleware: defaults => defaults().concat(createPreferencePersistenceMiddleware()),
+});
 const bridge = window.switchBotBridge as jest.Mocked<typeof window.switchBotBridge>;
 const prefs = window.electronStore as jest.Mocked<typeof window.electronStore>;
 const saved = { token: "candidate", secret: "not-persisted-in-redux" };

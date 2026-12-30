@@ -24,32 +24,6 @@ export interface ScenesState {
 const SCENE_ORDER_STORAGE_KEY = "sceneOrder";
 const NIGHT_LIGHT_SCENE_STORAGE_KEY = "nightLightSceneAssignments";
 
-const persistSceneOrder = (order: string[]) => {
-  void window.electronStore
-    .set(SCENE_ORDER_STORAGE_KEY, order)
-    .then((result) => {
-      if (result && !result.success) {
-        console.error("Failed to persist scene order:", result.error || "Unknown error");
-      }
-    })
-    .catch((error) => {
-      console.error("Failed to persist scene order:", error);
-    });
-};
-
-const persistNightLightScenes = (map: Record<string, string | undefined>) => {
-  void window.electronStore
-    .set(NIGHT_LIGHT_SCENE_STORAGE_KEY, map)
-    .then((result) => {
-      if (result && !result.success) {
-        console.error("Failed to persist night-light scene assignments:", result.error || "Unknown error");
-      }
-    })
-    .catch((error) => {
-      console.error("Failed to persist night-light scene assignments:", error);
-    });
-};
-
 const initialState: ScenesState = {
   scenes: [],
   isLoading: false,
@@ -170,7 +144,6 @@ const scenesSlice = createSlice({
       const nextOrder = [...action.payload];
       state.sceneOrder = nextOrder;
       state.sceneOrderLoaded = true;
-      persistSceneOrder(nextOrder);
     },
     setNightLightSceneForDevice: (state, action: PayloadAction<{ deviceId: string; sceneId: string | null }>) => {
       const { deviceId, sceneId } = action.payload;
@@ -179,7 +152,6 @@ const scenesSlice = createSlice({
       } else {
         delete state.nightLightSceneMap[deviceId];
       }
-      persistNightLightScenes({ ...state.nightLightSceneMap });
     },
   },
   extraReducers: (builder) => {

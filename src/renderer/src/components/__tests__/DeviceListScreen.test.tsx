@@ -7,6 +7,7 @@ import { sessionChanged } from "../../store/session";
 import settings, { setLanguage } from "../../store/slices/settingsSlice";
 import scenes from "../../store/slices/sceneSlice";
 import devices from "../../store/slices/deviceSlice";
+import { createPreferencePersistenceMiddleware } from "../../store/store";
 
 const deviceList = Array.from({ length: 13 }, (_, i) => ({
   deviceId: String(i), deviceName: "Room " + i,
@@ -14,7 +15,10 @@ const deviceList = Array.from({ length: 13 }, (_, i) => ({
 }));
 
 function makeStore() {
-  const store = configureStore({ reducer: { settings, devices, scenes } });
+  const store = configureStore({
+    reducer: { settings, devices, scenes },
+    middleware: defaults => defaults().concat(createPreferencePersistenceMiddleware()),
+  });
   store.dispatch(sessionChanged({ deviceList, infraredRemoteList: [] }));
   return store;
 }

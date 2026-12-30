@@ -19,7 +19,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { ScenesScreen } from "./components/ScenesScreen";
 import { HideOnScroll } from "./components/HideOnScroll";
 import { EnvironmentStatusBar } from "./components/EnvironmentStatusBar";
-import { AppDispatch, RootState } from "./store/store";
+import { AppDispatch, retryFailedPreferenceSaves, RootState } from "./store/store";
 import { createAppTheme } from "./theme";
 import {
   loadApiCredentials,
@@ -50,7 +50,7 @@ function App() {
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
 
   const isTokenValid = useSelector(selectIsTokenValidated);
-  const { initialized, validationMessage, validationError, hasCredentials, authBusy, language } = useSelector((state: RootState) => state.settings);
+  const { initialized, validationMessage, validationError, hasCredentials, authBusy, language, unsavedPreferences } = useSelector((state: RootState) => state.settings);
   const pollingIntervalSetting = useSelector(selectPollingInterval); // In seconds
   const statusDeviceCount = useSelector(selectPollingDeviceCount);
   const effectivePollingInterval = getEffectivePollingIntervalSeconds(pollingIntervalSetting, statusDeviceCount);
@@ -215,6 +215,24 @@ function App() {
               <Alert severity="error" action={<Button disabled={authBusy} onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>}>
                 {t(validationMessage)}
               </Alert> : renderView()}
+          {unsavedPreferences && (
+            <Alert
+              severity="warning"
+              sx={{ position: "sticky", bottom: 0, zIndex: 1, mt: 2 }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  disabled={unsavedPreferences === "retrying"}
+                  onClick={() => dispatch(retryFailedPreferenceSaves())}
+                >
+                  {t(unsavedPreferences === "retrying" ? "Saving…" : "Retry save")}
+                </Button>
+              }
+            >
+              {t("Some settings could not be saved. They are active for this session only.")}
+            </Alert>
+          )}
         </Container>
       </Box>
 
