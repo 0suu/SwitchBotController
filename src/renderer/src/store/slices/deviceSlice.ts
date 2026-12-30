@@ -229,18 +229,17 @@ export const sendDeviceCommand = createAsyncThunk(
           supportsDeviceStatus(target.deviceType, (target as any).isInfraredRemote) && (target as any).enableCloudService !== false) {
         if (Date.now() < latestDevices.pollingRetryAt) {
           dispatch(deferStatusRefresh({ deviceId, sessionGeneration }));
-          const deferredDevices = (getState() as RootState).devices;
-          const retryAt = deferredDevices.pollingRetryAt;
-          const deferredMetadata = deferredDevices.deviceStatusMetadata[deviceId];
-          window.setTimeout(() => {
+          const metadata = (getState() as RootState).devices.deviceStatusMetadata[deviceId];
+          const refresh = () => {
             const current = (getState() as RootState).devices;
-            // fetchDeviceStatus also checks that the target is still present and enabled.
-            if (current.sessionGeneration === sessionGeneration && current.pollingRetryAt === retryAt &&
-                !current.pollRequestId && !current.statusRequestIds[deviceId] &&
-                current.deviceStatusMetadata[deviceId] === deferredMetadata) {
-              dispatch(fetchDeviceStatus(deviceId));
-            }
-          }, Math.max(0, retryAt - Date.now()));
+            if (current.sessionGeneration !== sessionGeneration || current.statusRequestIds[deviceId] ||
+                current.deviceStatusMetadata[deviceId] !== metadata) return;
+            // Another device can extend the wait before a suspended window gets its timer.
+            const remaining = current.pollingRetryAt - Date.now();
+            if (remaining > 0) window.setTimeout(refresh, remaining);
+            else dispatch(fetchDeviceStatus(deviceId));
+          };
+          refresh();
         } else {
           dispatch(fetchDeviceStatus(deviceId));
         }
@@ -423,7 +422,6 @@ export const deviceSlice = createSlice({
         fetchDevices.fulfilled,
         (state, action) => {
           if (action.payload.sessionGeneration !== state.sessionGeneration || state.deviceListRequestId !== action.meta.requestId) return;
-          state.deviceListRevision += 1;
           applyDeviceList(state, action.payload.devices);
           state.deviceListRequestId = null;
         }

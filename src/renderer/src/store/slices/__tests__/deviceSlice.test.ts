@@ -424,7 +424,12 @@ describe("device status state", () => {
       await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
       await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOff" }));
 
-      await jest.advanceTimersByTimeAsync(retryAt - Date.now());
+      // A clock correction must not shorten the wait or lose the deferred read.
+      const remaining = retryAt - Date.now();
+      jest.setSystemTime(Date.now() - 1000);
+      await jest.advanceTimersByTimeAsync(remaining);
+      expect(getStatus).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1000);
       expect(getStatus).toHaveBeenCalledTimes(2);
       expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(27);
     } finally {
@@ -650,6 +655,18 @@ describe("device status state", () => {
     expect(state.sessionGeneration).toBe(generation);
     expect(state.devices[0].deviceName).toBe("Updated name");
     expect(state.statusRequestIds.a).toBe("active-status");
+  });
+
+  it("keeps the newer validation result when an older list completes first", () => {
+    let state = deviceReducer(undefined, fetchDevices.pending("slow", undefined));
+    const deviceListRevision = state.deviceListRevision;
+    state = deviceReducer(state, fetchDevices.fulfilled(
+      { devices: [device("old")], sessionGeneration: state.sessionGeneration }, "slow", undefined
+    ));
+    state = deviceReducer(state, sessionRefreshed({
+      deviceList: [device("new")], infraredRemoteList: [], deviceListRevision,
+    }));
+    expect(state.devices.map(d => d.deviceId)).toEqual(["new"]);
   });
 
   it("discards an old list response after a saved-credential refresh", () => {
