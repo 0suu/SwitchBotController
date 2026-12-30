@@ -171,6 +171,10 @@ describe("DeviceCard", () => {
   it.each(["Pan/Tilt Cam Plus 3K", "Outdoor Pan/Tilt Cam 3K", "Solar Pan/Tilt Cam 2K"])(
     "merges duplicate image fields on %s without mixing image expiration dates", type => {
       const flat = { imageUrl: "https://example.test/flat?signature=private", expireAt: 1900000000 };
+      expect(getDetailReadings(type, { latestImage: {}, imageUrl: "" }).map(row => row.value)).toEqual(["None"]);
+      expect(getDetailReadings(type, {
+        latestImage: { imageUrl: "", expireAt: 1900000000 }, imageUrl: " ", expireAt: 1900000000,
+      }).map(row => row.value)).toEqual(["None", new Date(1900000000000).toLocaleString()]);
       const both = { ...flat, latestImage: {} };
       renderCard(type, both, "ja");
       expectReadings("最新の画像: あり");

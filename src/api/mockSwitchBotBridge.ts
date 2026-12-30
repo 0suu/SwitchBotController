@@ -108,7 +108,7 @@ const buildMockDeviceAndStatus = () => {
       if ("weight" in status) status.electricCurrent = 380;
       if ("switchStatus" in status && "power" in status) {
         status.power = 0;
-        status.electricCurrent = 0;
+        if ("electricCurrent" in status) status.electricCurrent = 0;
       }
       if (def.key === "evaporativeHumidifier") {
         status.mode = 5;
@@ -301,8 +301,14 @@ export const mockSwitchBotBridge = {
           return { success: false, error: "Invalid mode" };
         }
         if (declared.key === "humidifier") {
+          const range = spec?.type === "range" ? spec : undefined;
+          const manualOutput = range && typeof parameter === "number" && Number.isFinite(parameter)
+            && parameter >= range.min && parameter <= range.max;
+          const preset = range?.presets?.some(item => item.parameter(range.defaultValue ?? range.min) === parameter);
+          if (!manualOutput && !preset) return { success: false, error: "Invalid humidifier output" };
           status.auto = parameter === "auto";
-          if (typeof parameter === "number") status.nebulizationEfficiency = parameter;
+          if (manualOutput) status.nebulizationEfficiency = parameter;
+          else delete status.nebulizationEfficiency;
         }
         if (declared.key === "smartRadiator" && parameter !== 2) lastHeatingMode = parameter;
         if ("mode" in status) status.mode = parameter?.mode ?? parameter;

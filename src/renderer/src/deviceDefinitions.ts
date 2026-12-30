@@ -345,10 +345,10 @@ export function mergeCameraImageFields(definition: DeviceDefinition | undefined,
   const nested = isObject(status.latestImage) ? status.latestImage : undefined;
   const nestedUrl = nested?.imageUrl;
   const flatUrl = status.imageUrl;
-  if (!hasImage(nestedUrl) && !hasImage(flatUrl)) return status;
+  if (!nested && flatUrl == null) return status;
 
   const { latestImage: _latestImage, imageUrl: _imageUrl, expireAt, ...rest } = status;
-  if (nested && hasImage(nestedUrl)) {
+  if (nested && (hasImage(nestedUrl) || !hasImage(flatUrl))) {
     const flatExpiryMatchesImage = !hasImage(flatUrl) || flatUrl === nestedUrl;
     const image = nested.expireAt == null && expireAt != null && flatExpiryMatchesImage
       ? { ...nested, expireAt }

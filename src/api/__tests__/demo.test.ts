@@ -177,7 +177,10 @@ it.each([
 ] as const)("does not expose internal keys after %s %s", async (id, command, value) => {
   const before = await status(id);
   expect((await demo.sendCommand(id, command, value)).success).toBe(true);
-  expect(Object.keys((await status(id))!)).toEqual(Object.keys(before!));
+  const expectedKeys = id === "mock-humidifier" && command === "setMode"
+    ? Object.keys(before!).filter(key => key !== "nebulizationEfficiency")
+    : Object.keys(before!);
+  expect(Object.keys((await status(id))!)).toEqual(expectedKeys);
 });
 
 it("applies light, relay, lock and blind operations in the Web preview", async () => {
@@ -267,6 +270,39 @@ it("retains preferences after reload and respects edits when persistence fails",
   spy.mockRestore();
 });
 
+it("keeps demo drafts in memory when site storage is blocked, without disabling confirmations", async () => {
+  const store = createMockElectronStore();
+  const key = "deviceControlDrafts.lamp.light";
+  const blocked = jest.spyOn(window, "localStorage", "get").mockImplementation(() => {
+    throw new DOMException("Storage is blocked", "SecurityError");
+  });
+  try {
+    await expect(store.get(key)).resolves.toBeUndefined();
+    await expect(store.get("confirmOnOffPressActions.bot")).rejects.toMatchObject({ name: "SecurityError" });
+    expect(await store.set(key, { brightness: 47 })).toMatchObject({ success: false, memoryOnly: true });
+    await expect(store.get(key)).resolves.toEqual({ brightness: 47 });
+    expect(await store.getAll()).toEqual({ [key]: { brightness: 47 } });
+  } finally {
+    blocked.mockRestore();
+  }
+});
+
+it("omits a locally deleted key from getAll when browser removal fails", async () => {
+  const key = "failed-delete-test";
+  const storageKey = `mock-electron-store:${key}`;
+  window.localStorage.setItem(storageKey, JSON.stringify("persisted value"));
+  const store = createMockElectronStore();
+  const spy = jest.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+  try {
+    expect((await store.delete(key)).success).toBe(false);
+    expect(await store.get(key)).toBeUndefined();
+    expect(await store.getAll()).not.toHaveProperty(key);
+  } finally {
+    spy.mockRestore();
+    window.localStorage.removeItem(storageKey);
+  }
+});
+
 it("uses an exact alias for each demo card and keeps hidden models out of the list", async () => {
   const { deviceList } = (await demo.getDevices()).data.body;
   for (const device of deviceList) {
@@ -330,10 +366,27 @@ it("validates both mode and target humidity before changing the demo humidifier"
 
 it("updates the original humidifier's output and auto mode in the demo", async () => {
   const id = "mock-humidifier";
-  await demo.sendCommand(id, "setMode", 50);
-  expect(await status(id)).toMatchObject({ auto: false, nebulizationEfficiency: 50 });
-  await demo.sendCommand(id, "setMode", "auto");
-  expect(await status(id)).toMatchObject({ auto: true });
-  await demo.sendCommand(id, "setMode", 0);
-  expect(await status(id)).toMatchObject({ auto: false, nebulizationEfficiency: 0 });
+  for (const output of [0, 50, 100]) {
+    expect((await demo.sendCommand(id, "setMode", output)).success).toBe(true);
+    expect(await status(id)).toMatchObject({ auto: false, nebulizationEfficiency: output });
+  }
+  for (const preset of ["auto", "101", "102", "103"]) {
+    expect((await demo.sendCommand(id, "setMode", preset)).success).toBe(true);
+    const reading = await status(id);
+    expect(reading?.auto).toBe(preset === "auto");
+    expect(reading).not.toHaveProperty("nebulizationEfficiency");
+  }
+  for (const invalidOutput of [-1, 101, 100.1, "50", "104"]) {
+    const before = await status(id);
+    expect((await demo.sendCommand(id, "setMode", invalidOutput)).success).toBe(false);
+    expect(await status(id)).toEqual(before);
+  }
+});
+
+it("keeps unregionalized Plug Mini out of the demo and regional current fields", async () => {
+  const { deviceList } = (await demo.getDevices()).data.body;
+  expect(deviceList.some(device => device.deviceId === "mock-plugMini")).toBe(false);
+  for (const id of ["mock-plugMiniEu", "mock-plugMiniIt", "mock-plugMiniJp", "mock-plugMiniUs"]) {
+    expect(await status(id)).toHaveProperty("electricCurrent");
+  }
 });

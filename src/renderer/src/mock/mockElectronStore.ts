@@ -8,7 +8,17 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
   const memory = new Map<string, unknown>();
   const read = (key: string) => {
     if (memory.has(key)) return memory.get(key);
-    const raw = window.localStorage.getItem(prefix + key);
+    let raw: string | null;
+    try {
+      raw = window.localStorage.getItem(prefix + key);
+    } catch (error) {
+      // A browser may block storage entirely. Keep demo drafts editable in this tab.
+      // Unreadable confirmation preferences must still require confirmation.
+      if (key.startsWith("deviceControlDrafts.") && error instanceof DOMException && error.name === "SecurityError") {
+        return undefined;
+      }
+      throw error;
+    }
     if (raw === null) return undefined;
     try { return JSON.parse(raw); }
     catch { return raw; }
@@ -18,14 +28,15 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
     isMemoryOnly: key => unsaved.has(key),
     async get(key) { return read(key); },
     async getAll() {
-      const values = Object.fromEntries(memory);
+      const values = Object.fromEntries([...memory].filter(([, value]) => value !== undefined));
       try {
         const storage = window.localStorage;
         for (let i = 0; i < storage.length; i++) {
           const name = storage.key(i);
           if (!name?.startsWith(prefix)) continue;
           const key = name.slice(prefix.length);
-          values[key] = read(key);
+          const value = read(key);
+          if (value !== undefined) values[key] = value;
         }
       } catch {
         // Demo startup can use defaults if the browser blocks persistent storage.
