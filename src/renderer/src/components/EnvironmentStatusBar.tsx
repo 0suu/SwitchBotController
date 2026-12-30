@@ -85,8 +85,8 @@ export const EnvironmentStatusBar: React.FC = () => {
     const status = statusMap[deviceId];
     const raw = normalizeStatusValue(status?.[field.key]);
     if (raw === undefined) return undefined;
-    if (fieldKey === "power" && typeof raw === "boolean") return t(raw ? "On" : "Off");
     const formatted = field.formatter ? field.formatter(raw, status) : raw;
+    if (fieldKey === "power" && typeof formatted === "boolean") return t(formatted ? "On" : "Off");
     return formatted === undefined || formatted === null ? undefined : t(String(formatted));
   };
 
@@ -96,7 +96,7 @@ export const EnvironmentStatusBar: React.FC = () => {
     const power = getFormattedValue(deviceId, "power");
     if (power && (typeof statusMap[deviceId]?.power === "number" || power.endsWith(" W"))) return power;
     const raw = statusMap[deviceId]?.power;
-    const hasPowerState = typeof raw === "boolean" || (typeof raw === "string" && /^(on|off)$/i.test(raw.trim()));
+    const hasPowerState = power && (typeof raw === "boolean" || (typeof raw === "string" && /^(on|off)$/i.test(raw.trim())));
     return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage")
       ?? (hasPowerState ? power : getFormattedValue(deviceId, "switchStatus") ?? power);
   };

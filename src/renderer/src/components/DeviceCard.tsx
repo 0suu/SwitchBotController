@@ -112,7 +112,7 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
             }}
         >
             <CardContent sx={{ flexGrow: 1, p: 2.5, containerType: "inline-size" }}>
-                <Box sx={{
+                <Box title={isReordering ? device.deviceName : undefined} sx={{
                     display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 0.5, mb: 2,
                     pr: isReordering ? 3 : 0, // Leave room for the drag handle.
                 }}>

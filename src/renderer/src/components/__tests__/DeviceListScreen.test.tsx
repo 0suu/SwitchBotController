@@ -53,12 +53,12 @@ it("keeps controls and their draft on the same device throughout a reorder", asy
   fireEvent.mouseDown(on, { clientX: 10, clientY: 10 });
   fireEvent.mouseMove(on, { clientX: 44, clientY: 10, buttons: 1 });
   fireEvent.mouseMove(on, { clientX: 10, clientY: 10, buttons: 1 });
-  fireEvent.mouseUp(on);
+  fireEvent.mouseUp(on, { clientX: 10, clientY: 10 });
   fireEvent.click(on, { detail: 1 });
   expect(send).not.toHaveBeenCalled();
   fireEvent.mouseDown(on, { clientX: 10, clientY: 10 });
   fireEvent.mouseOut(on, { relatedTarget: document.body, buttons: 1 });
-  fireEvent.mouseUp(on);
+  fireEvent.mouseUp(on, { clientX: 10, clientY: 10 });
   fireEvent.click(on, { detail: 1 });
   expect(send).not.toHaveBeenCalled();
   fireEvent.mouseDown(on, { clientX: 8 });

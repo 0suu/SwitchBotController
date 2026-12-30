@@ -30,6 +30,8 @@ it.each([
   ["Plug Mini", { switchStatus: 0 }, "オフ"],
   ["Plug Mini", { switchStatus: 1 }, "オン"],
   ["Plug Mini", {}, "—"],
+  ["Plug Mini (EU)", { power: false, switchStatus: 1 }, "オン"],
+  ["Plug Mini (IT)", { power: "on", switchStatus: 0 }, "オフ"],
   ["Plug Mini", { power: false }, "オフ"],
   ["Plug Mini", { power: "unknown", switchStatus: 1 }, "オン"],
   ["Meter", { temperature: 23.5 }, "23.5°C / —"],
