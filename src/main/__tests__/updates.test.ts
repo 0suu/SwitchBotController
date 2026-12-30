@@ -73,3 +73,13 @@ it("allows a retry after a check fails or returns no result", async () => {
   expect(await updates.check(async () => null)).toBe(false);
   expect(updates.canCheck()).toBe(true);
 });
+
+it("recovers from a rejected download even without an error event", async () => {
+  const updates = createUpdates("automatic", jest.fn());
+  await updates.check(async () => {
+    updates.available("2");
+    return { downloadPromise: Promise.reject(new Error("cancelled")) };
+  });
+  expect(updates.state().phase).toBe("error");
+  expect(updates.canCheck()).toBe(true);
+});

@@ -82,6 +82,14 @@ const demo = useDevServer
   ? process.env.VITE_APP_MODE === "mock"
   : fs.existsSync(path.join(rendererDir, "demo.flag"));
 
+// Separate Chromium storage and the single-instance lock as well as app preferences.
+if (demo) {
+  const profile = path.join(app.getPath("userData"), "demo");
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+}
+
 function openSettings() {
   // Migrate config from v1.1.0 ("app/switchbot-client-config.json") to v1.2.0.
   // In v1.1.0 package.json name was "app", so userData was "%APPDATA%/app/".

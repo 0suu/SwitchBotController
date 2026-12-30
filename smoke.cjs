@@ -13,6 +13,7 @@ const demo = process.argv.includes("--demo");
 if (demo) {
   // Simulate a packaged app launched from a development shell with a real profile.
   Object.defineProperty(app, "isPackaged", { value: true });
+  delete process.env.VITE_APP_MODE;
   process.env.NODE_ENV = "development";
 } else {
   delete process.env.NODE_ENV;
@@ -43,6 +44,8 @@ app.once("browser-window-created", (_event, win) => {
     try {
       if (demo) {
         assert.ok(web.getURL().startsWith("file:"));
+        assert.notEqual(app.getPath("userData"), profile);
+        assert.equal(app.getPath("sessionData"), app.getPath("userData"));
         for (let i = 0; i < 100; i++) {
           if (await web.executeJavaScript('document.querySelector("main")?.textContent.includes("Demo ·")')) break;
           await delay(100);

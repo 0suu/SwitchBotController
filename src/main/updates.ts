@@ -3,6 +3,7 @@ import type { UpdateState } from "../api/updateState";
 export type UpdateMode = "automatic" | "native-mac" | "manual";
 
 export function createUpdates(mode: UpdateMode, send: (state: UpdateState) => void) {
+  let checkId = 0;
   let current: UpdateState = { phase: "idle" };
   function set(next: UpdateState) {
     current = next;
@@ -15,11 +16,14 @@ export function createUpdates(mode: UpdateMode, send: (state: UpdateState) => vo
     checking: () => set({ phase: "checking" }),
     async check(request: () => Promise<{ downloadPromise?: Promise<unknown> | null } | null>) {
       if (!this.canCheck()) return false;
+      const id = ++checkId;
       this.checking();
       try {
         const result = await request();
-        // electron-updater also emits "error". Let that event own the UI, including retries.
-        void result?.downloadPromise?.catch(() => {});
+        // Cancellations can reject without an error event. Never invalidate a retry.
+        void result?.downloadPromise?.catch(() => {
+          if (checkId === id && current.phase === "downloading") error();
+        });
         if (!result) error();
         return !!result;
       } catch {
