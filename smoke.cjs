@@ -86,6 +86,8 @@ app.once("browser-window-created", (_event, win) => {
         assert.equal(await web.executeJavaScript("typeof window.autoUpdater"), "undefined");
         assert.equal(cloudCalls, 0);
         assert.equal(networkRequests, 0);
+        // Closing the window normally flushes its bounds to the profile.
+        win.close();
         assert.equal(readFile(config, "utf8"), original);
         console.log("Packaged demo isolation smoke test passed");
         return app.exit(0);

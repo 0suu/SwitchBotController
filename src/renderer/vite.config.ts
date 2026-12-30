@@ -23,7 +23,7 @@ export default defineConfig({
         server.httpServer?.once("listening", () => {
           const dir = path.resolve(server.config.root, "../../build");
           fs.mkdirSync(dir, { recursive: true });
-          fs.writeFileSync(path.join(dir, "dev-app-mode"), desktopMode);
+          fs.writeFileSync(path.join(dir, "dev-app-mode"), JSON.stringify({ pid: process.pid, mode: desktopMode }));
         });
       },
       generateBundle() {

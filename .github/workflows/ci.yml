@@ -61,7 +61,10 @@ jobs:
       - run: npm run build:web
       - run: npm run test:web
       - name: Verify unpacked application
-        run: npx --no-install electron-builder --dir --publish never
+        shell: bash
+        run: |
+          npx --no-install electron-builder --dir --publish never
+          node -e "const a = require('node:fs').globSync('release/**/app.asar')[0]; require('node:assert/strict').equal(require('@electron/asar').extractFile(a, 'dist_renderer/app-mode').toString(), 'desktop')"
       - name: Verify desktop demo isolation
         shell: bash
         run: |

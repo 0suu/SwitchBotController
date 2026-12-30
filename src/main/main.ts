@@ -81,7 +81,14 @@ const useDevServer = !app.isPackaged && process.env.NODE_ENV === "development";
 function isDemoRenderer() {
   const file = useDevServer ? path.join(app.getAppPath(), "build", "dev-app-mode") : path.join(rendererDir, "app-mode");
   try {
-    const mode = fs.readFileSync(file, "utf8");
+    let mode = fs.readFileSync(file, "utf8");
+    if (useDevServer) {
+      const dev = JSON.parse(mode);
+      if (!Number.isSafeInteger(dev.pid) || dev.pid <= 0) throw new Error("Invalid Vite process");
+      // Signal 0 only checks that the Vite process which wrote this marker is still running.
+      process.kill(dev.pid, 0);
+      mode = dev.mode;
+    }
     if (mode === "mock") return true;
     if (mode === "desktop" && (!useDevServer || process.env.VITE_APP_MODE !== "mock")) return false;
   } catch {
