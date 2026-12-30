@@ -211,9 +211,11 @@ function App() {
         <Toolbar sx={{ minHeight: { xs: 100, md: 64 } }} />
         <Container component="main" maxWidth="lg" sx={{ flexGrow: 1, py: { xs: 2, md: 4 } }}>
           {isMockMode && <Alert severity="info" sx={{ mb: 2 }}>{t("Demo only")}</Alert>}
-          {!initialized ? <LinearProgress /> :
+          {!initialized || (authBusy && !isTokenValid && currentView !== "settings") ? <LinearProgress /> :
             !isTokenValid && validationError && validationMessage && currentView !== "settings" ?
-              <Alert severity="error" action={<Button disabled={authBusy} onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>}>
+              <Alert severity="error" action={hasCredentials
+                ? <Button onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>
+                : <Button onClick={() => navigateTo("settings")}>{t("Open settings")}</Button>}>
                 {t(validationMessage)}
               </Alert> : renderView()}
         </Container>

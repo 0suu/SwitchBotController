@@ -75,7 +75,7 @@ const en: Dictionary = {
   "On the SwitchBot mobile app instructions":
     "On the SwitchBot mobile app: go to Profile → Preferences → About, tap the app version 10 times to show Developer Options, then tap Get Token to obtain your token and secret.",
   "Credentials storage note":
-    "Credentials are encrypted on this computer using your operating system. Saved values are never displayed.",
+    "Credentials are encrypted on this computer using your operating system. Saved values are never displayed. Clearing also removes credentials from version 1.1.0 settings.",
   "Open Token": "Open Token",
   "Secret Key": "Secret Key",
   "Copy the Open Token from the SwitchBot mobile app and paste it here.":
@@ -255,7 +255,7 @@ const ja: Dictionary = {
   "On the SwitchBot mobile app instructions":
     "SwitchBot モバイルアプリで「プロフィール → 設定 → 概要」を開き、バージョンを 10 回タップして「開発者向けオプション」を表示し、「トークンを取得」からトークンとシークレットを取得してください。",
   "Credentials storage note":
-    "認証情報はOSの機能で暗号化してこの端末に保存します。保存済みの値は表示しません。",
+    "認証情報はOSの機能で暗号化してこの端末に保存します。保存済みの値は表示しません。削除すると、バージョン1.1.0の設定に残る認証情報も消去されます。",
   "Open Token": "Open トークン",
   "Secret Key": "シークレットキー",
   "Copy the Open Token from the SwitchBot mobile app and paste it here.":
@@ -389,6 +389,8 @@ const ja: Dictionary = {
   "Unsupported demo command": "この操作はデモでは再現できません。",
   "Validation failed": "接続の確認に失敗しました。",
   "Retry": "再試行",
+  "Open settings": "設定を開く",
+  "Saved credentials cannot be used. Enter both values or clear them in Settings.": "保存済みの認証情報では接続できません。設定で両方の値を入力するか、保存済みの認証情報を削除してください。",
   "Confirmation setting could not be loaded. Commands will require confirmation.": "設定の読み込みに失敗しました。操作の前に確認を求めます。",
   "Confirmation setting could not be saved. The previous setting is still active.": "設定を保存できませんでした。前回の設定を維持します。",
   "Showing the last successful status because the latest update failed.": "状態の更新に失敗したため、前回取得した値を表示しています。",

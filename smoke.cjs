@@ -21,7 +21,16 @@ if (demo) {
 const timeout = setTimeout(() => { console.error("Electron smoke test timed out"); app.exit(1); }, 25000);
 
 const config = path.join(profile, "switchbot-controller-config.json");
+const legacyPath = path.join(dir, "app", "switchbot-client-config.json");
 const original = JSON.stringify({ pinnedEnvironmentDeviceId: "old", apiToken: "sample", apiSecret: "sample" });
+const legacy = process.argv.includes("--legacy");
+if (legacy) {
+  fs.mkdirSync(path.dirname(legacyPath));
+  fs.writeFileSync(legacyPath, original);
+  require("./dist_electron/src/main/cloud.js").requestCloud = async () => ({
+    success: true, data: { statusCode: 100, body: { deviceList: [], infraredRemoteList: [] } },
+  });
+}
 let cloudCalls = 0;
 let networkRequests = 0;
 if (demo) {
@@ -75,6 +84,21 @@ app.once("browser-window-created", (_event, win) => {
         assert.equal(networkRequests, 0);
         assert.equal(fs.readFileSync(config, "utf8"), original);
         console.log("Packaged demo isolation smoke test passed");
+        return app.exit(0);
+      }
+      if (legacy) {
+        const readConfig = () => JSON.parse(fs.readFileSync(config, "utf8"));
+        for (let i = 0; i < 80 && !readConfig().protectedCredentials; i++) await delay(100);
+        assert.ok(readConfig().protectedCredentials);
+        assert.equal(readConfig().apiToken, undefined);
+        assert.equal(readConfig().apiSecret, undefined);
+        assert.equal(fs.readFileSync(legacyPath, "utf8"), original);
+        assert.equal(await web.executeJavaScript("window.switchBotBridge.credentialStatus()"), "ready");
+        assert.equal(await web.executeJavaScript("window.switchBotBridge.clearCredentials().then(r => r.success)"), true);
+        assert.equal(await web.executeJavaScript("window.switchBotBridge.credentialStatus()"), "none");
+        assert.equal(readConfig().protectedCredentials, undefined);
+        assert.deepEqual(JSON.parse(fs.readFileSync(legacyPath, "utf8")), { pinnedEnvironmentDeviceId: "old" });
+        console.log("Legacy settings migration and explicit credential removal passed");
         return app.exit(0);
       }
       for (let i = 0; i < 80; i++) {

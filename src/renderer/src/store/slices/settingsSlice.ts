@@ -7,6 +7,7 @@ import { sessionChanged } from "../session";
 
 export interface SettingsState {
   hasCredentials: boolean;
+  incompleteCredentials: boolean;
   isTokenValidated: boolean;
   authBusy: boolean;
   initialized: boolean;
@@ -20,6 +21,7 @@ export interface SettingsState {
 
 const initialState: SettingsState = {
   hasCredentials: isMockMode,
+  incompleteCredentials: false,
   isTokenValidated: false,
   authBusy: false,
   initialized: false,
@@ -62,6 +64,7 @@ const settingsSlice = createSlice({
     builder.addCase(sessionChanged, (state, { payload }) => {
       state.isTokenValidated = !!payload;
       state.hasCredentials = !!payload;
+      state.incompleteCredentials = false;
     });
   },
 });
@@ -109,10 +112,15 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
   try {
     if (operation === "load") {
       dispatch(restored(await restorePreferences()));
-      const present = isMockMode || await window.switchBotBridge.hasCredentials();
-      dispatch(restored({ hasCredentials: present }));
-      if (!present) {
-        dispatch(finished({}));
+      const bridge = window.switchBotBridge;
+      const status = isMockMode ? "ready" : bridge.credentialStatus
+        ? await bridge.credentialStatus()
+        : await bridge.hasCredentials() ? "ready" : "none";
+      dispatch(restored({ hasCredentials: status === "ready", incompleteCredentials: status === "incomplete" }));
+      if (status !== "ready") {
+        dispatch(finished(status === "incomplete"
+          ? { error: "Saved credentials cannot be used. Enter both values or clear them in Settings." }
+          : {}));
         return true;
       }
     }

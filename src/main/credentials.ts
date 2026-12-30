@@ -10,13 +10,24 @@ interface Config {
   apiSecret?: string;
   protectedCredentials?: string;
 }
+export type CredentialStatus = "none" | "incomplete" | "ready";
+
+interface LegacyCredentialStore {
+  has(): boolean;
+  clear(): void;
+}
+
 interface Protection {
   available(): Promise<boolean>;
   encrypt(value: string): Promise<Buffer>;
   decrypt(value: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
-export function createCredentialStore(store: { store: Config }, protection: Protection) {
+export function createCredentialStore(
+  store: { store: Config },
+  protection: Protection,
+  legacy?: LegacyCredentialStore,
+) {
   let generation = 0;
   let cached: Credentials | undefined;
 
@@ -46,22 +57,37 @@ export function createCredentialStore(store: { store: Config }, protection: Prot
       const value = JSON.parse(decrypted.result);
       if (!value?.token || !value?.secret) throw new Error("Invalid saved credentials");
       if (request !== generation) throw new Error("Request superseded");
-      if (decrypted.shouldReEncrypt) await persist(value, request);
-      else cached = value;
+      if (decrypted.shouldReEncrypt) {
+        try {
+          await persist(value, request);
+        } catch (error) {
+          if (request !== generation) throw error;
+          // A readable credential remains usable for this session if only migration fails.
+          cached = value;
+        }
+      } else cached = value;
     } else if (config.apiToken && config.apiSecret) {
       await persist({ token: config.apiToken, secret: config.apiSecret }, request);
     }
     return cached;
   }
 
+  function status(): CredentialStatus {
+    const config = store.store;
+    if (config.protectedCredentials || (config.apiToken && config.apiSecret)) return "ready";
+    if (config.apiToken || config.apiSecret || legacy?.has()) return "incomplete";
+    return "none";
+  }
+
   return {
     read,
-    has() {
-      const config = store.store;
-      return Boolean(config.protectedCredentials || config.apiToken || config.apiSecret);
-    },
-    clear() {
-      return persist(null, ++generation);
+    status,
+    has: () => status() !== "none",
+    async clear() {
+      const request = ++generation;
+      // Old v1.1 settings are only touched after the user explicitly clears credentials.
+      legacy?.clear();
+      await persist(null, request);
     },
     async validate(candidate: Credentials, list: (value: Credentials) => Promise<ApiReply>): Promise<ApiReply> {
       const request = ++generation;

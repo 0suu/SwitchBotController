@@ -63,3 +63,100 @@ it("does not update the cached credential pair if config replacement fails", asy
   await expect(vault.validate(candidate, async () => validated)).rejects.toThrow("disk full");
   expect((await vault.read())?.token).toBe("old");
 });
+
+
+it("exposes incomplete credentials for clearing, and clears only the legacy credential fields", async () => {
+  let legacyStore: Record<string, unknown> = { apiToken: "old-token", apiSecret: "old-secret", theme: "light" };
+  const legacy = {
+    has: () => Boolean(legacyStore.apiToken || legacyStore.apiSecret),
+    clear: () => {
+      const next = { ...legacyStore };
+      delete next.apiToken;
+      delete next.apiSecret;
+      legacyStore = next;
+    },
+  };
+  const disk: { store: { theme: string; apiToken?: string; apiSecret?: string; protectedCredentials?: string } } = { store: { theme: "dark" } };
+  const vault = createCredentialStore(disk, protect, legacy);
+  expect(vault.status()).toBe("incomplete");
+  expect(vault.has()).toBe(true);
+  expect(await vault.read()).toBeUndefined();
+
+  await vault.clear();
+  expect(vault.status()).toBe("none");
+  expect(vault.has()).toBe(false);
+  expect(disk.store).toEqual({ theme: "dark" });
+  expect(legacyStore).toEqual({ theme: "light" });
+});
+
+it("keeps legacy credentials intact when replacing credentials without clearing", async () => {
+  let legacyStore = { apiToken: "old-token", apiSecret: "old-secret", theme: "light" };
+  const legacy = {
+    has: () => Boolean(legacyStore.apiToken || legacyStore.apiSecret),
+    clear: () => { legacyStore = { theme: legacyStore.theme } as typeof legacyStore; },
+  };
+  const disk = { store: {} as { apiToken?: string; apiSecret?: string; protectedCredentials?: string; theme?: string } };
+  const vault = createCredentialStore(disk, protect, legacy);
+  await vault.validate(candidate, async () => validated);
+  expect(vault.status()).toBe("ready");
+  expect(legacyStore).toEqual({ apiToken: "old-token", apiSecret: "old-secret", theme: "light" });
+});
+
+it("uses readable re-encryption values for this session if migration storage fails", async () => {
+  const protectedData = Buffer.from(JSON.stringify(candidate)).toString("base64");
+  let failWrite = true;
+  const disk = {
+    get store() { return { protectedCredentials: protectedData, theme: "dark" }; },
+    set store(_value: { protectedCredentials?: string; theme?: string }) {
+      if (failWrite) throw new Error("disk full");
+    },
+  };
+  const vault = createCredentialStore(disk, {
+    ...protect,
+    decrypt: async () => ({ result: JSON.stringify(candidate), shouldReEncrypt: true }),
+  });
+
+  expect(await vault.read()).toEqual(candidate);
+  expect(vault.status()).toBe("ready");
+  expect(await vault.read()).toEqual(candidate);
+  expect(disk.store).toEqual({ protectedCredentials: protectedData, theme: "dark" });
+
+  failWrite = false;
+  expect((await vault.validate({ ...candidate, token: "new-token" }, async () => validated)).success).toBe(true);
+  expect((await vault.read())?.token).toBe("new-token");
+});
+
+it.each([
+  [{ apiToken: "legacy-token" }, "incomplete"],
+  [{ apiSecret: "legacy-secret" }, "incomplete"],
+  [{}, "none"],
+] as const)("classifies local credentials as %s", (config, expected) => {
+  const vault = createCredentialStore({ store: config }, protect);
+  expect(vault.status()).toBe(expected);
+  expect(vault.has()).toBe(expected !== "none");
+});
+
+
+it("does not restore credentials when re-encryption finishes after an explicit clear", async () => {
+  const protectedData = Buffer.from(JSON.stringify(candidate)).toString("base64");
+  let finishEncryption!: (value: Buffer) => void;
+  let encryptStarted!: () => void;
+  const encryptionStarted = new Promise<void>(resolve => { encryptStarted = resolve; });
+  const disk = { store: { protectedCredentials: protectedData, theme: "dark" } };
+  const vault = createCredentialStore(disk, {
+    available: async () => true,
+    encrypt: async value => {
+      encryptStarted();
+      return new Promise(resolve => { finishEncryption = resolve; });
+    },
+    decrypt: async () => ({ result: JSON.stringify(candidate), shouldReEncrypt: true }),
+  });
+
+  const read = vault.read();
+  await encryptionStarted;
+  await vault.clear();
+  finishEncryption(Buffer.from("encrypted"));
+  await expect(read).rejects.toThrow("Request superseded");
+  expect(disk.store).toEqual({ theme: "dark" });
+  expect(await vault.read()).toBeUndefined();
+});

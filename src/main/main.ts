@@ -108,13 +108,40 @@ function openSettings() {
     }
   }
 
-  return new Store<AppSettings>({
+  const current = new Store<AppSettings>({
     schema,
     name: "switchbot-controller-config", // Name of the config file (without extension)
   });
+  // Only inspect this exact legacy file. Do not open it as a writable Store during migration.
+  function hasLegacyCredentials() {
+    if (!fs.existsSync(oldConfigPath)) return false;
+    const config = JSON.parse(fs.readFileSync(oldConfigPath, "utf8"));
+    if (!config || typeof config !== "object" || Array.isArray(config)) throw Error("Invalid legacy settings");
+    return Object.hasOwn(config, "apiToken") || Object.hasOwn(config, "apiSecret");
+  }
+  const legacyCredentials = {
+    has() {
+      try {
+        return hasLegacyCredentials();
+      } catch {
+        // An unreadable legacy file must not prevent startup.
+        return false;
+      }
+    },
+    clear() {
+      if (!hasLegacyCredentials()) return;
+      const legacy = new Store<AppSettings>({ name: "switchbot-client-config", cwd: oldUserDataPath });
+      const next = legacy.store;
+      delete next.apiToken;
+      delete next.apiSecret;
+      legacy.store = next;
+    },
+  };
+  return { current, legacyCredentials };
 }
 
-const store = demo ? undefined : openSettings();
+const settings = demo ? undefined : openSettings();
+const store = settings?.current;
 
 function createWindow(): BrowserWindow {
   const savedBounds = store?.get("windowBounds") as AppSettings["windowBounds"];
@@ -185,15 +212,18 @@ app.on("window-all-closed", function () {
   if (process.platform !== "darwin") app.quit();
 });
 
-if (store) registerDesktopHandlers(store);
+if (settings) registerDesktopHandlers(settings.current, settings.legacyCredentials);
 
-function registerDesktopHandlers(store: Store<AppSettings>) {
+function registerDesktopHandlers(
+  store: Store<AppSettings>,
+  legacyCredentials?: { has(): boolean; clear(): void },
+) {
   const credentials = createCredentialStore(store, {
     available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
       (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
     encrypt: value => safeStorage.encryptStringAsync(value),
     decrypt: value => safeStorage.decryptStringAsync(value),
-  });
+  }, legacyCredentials);
 
   // Only expose preferences. The renderer never reads saved credentials.
   const preferenceKeys = new Set([
@@ -231,6 +261,7 @@ function registerDesktopHandlers(store: Store<AppSettings>) {
   });
 
   ipcMain.handle("credentials-present", () => credentials.has());
+  ipcMain.handle("credentials-status", () => credentials.status());
   ipcMain.handle("credentials-validate", async (_event, candidate: Credentials) => {
     try {
       return await credentials.validate(candidate, pair => requestCloud(pair, "/devices"));
