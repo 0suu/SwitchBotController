@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 env:
@@ -84,6 +84,7 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: release
+      # Publish manually only after this job finishes. GitHub cannot atomically test draft state on upload.
       - name: Verify artifacts and create or resume the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

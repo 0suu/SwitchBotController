@@ -24,7 +24,7 @@ function isReleaseAsset(name, version) {
 }
 
 function isManagedReleaseAsset(name) {
-  return /^SwitchBot-Controller-/i.test(name) || /^latest.*\.yml$/i.test(name);
+  return /^SwitchBot-Controller-/i.test(name) || /^latest.*\.yml$/i.test(name) || /\.(exe|dmg|zip|blockmap)$/i.test(name);
 }
 
 async function verifyUpdateMetadata(assets, version) {
@@ -247,14 +247,18 @@ async function syncRelease({ version, directory, repository, runGh }) {
   }
 
   // Recheck between uploads and address the verified draft by ID, not by tag.
-  let release = await fetchRelease(releaseRef.id);
-  for (const asset of compareAssets(localAssets, release)) {
+  const sent = new Set();
+  for (;;) {
+    const release = await fetchRelease(releaseRef.id);
+    const [asset] = compareAssets(localAssets, release);
+    if (!asset) return;
+    if (sent.has(asset.name)) fail(`Upload could not be verified: ${asset.name}`);
     const url = `https://uploads.github.com/repos/${repository}/releases/${release.id}/assets?name=${encodeURIComponent(asset.name)}`;
     const result = await runGh(['api', url, '--method', 'POST', '-H', 'Content-Type: application/octet-stream', '--input', asset.path]);
     checkedGhResult(result, `Upload of ${asset.name}`);
-    release = await fetchRelease(releaseRef.id);
+    sent.add(asset.name);
+    if ((await findRelease())?.id !== releaseRef.id) fail('The draft changed during upload.');
   }
-  if (compareAssets(localAssets, release).length) fail('Release is still missing assets after upload.');
 }
 
 function runGh(args) {

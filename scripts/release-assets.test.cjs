@@ -417,3 +417,17 @@ test('a second page containing the same tag blocks writes', async (t) => {
   await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh }), /duplicate/);
   assert.equal(fake.calls.filter(isUpload).length, 0);
 });
+
+test('an unexpected installer or unfinished upload stops subsequent writes', async (t) => {
+  const directory = await makeFixture(t);
+  for (const asset of [{ name: 'setup.exe', state: 'uploaded' }, { name: 'partial', state: 'starter' }]) {
+    const fake = makeFakeGh();
+    const runGh = async args => {
+      const result = await fake.runGh(args);
+      if (isUpload(args)) fake.getRelease().assets.push(asset);
+      return result;
+    };
+    await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh }), /unexpected|not uploaded/);
+    assert.equal(fake.calls.filter(isUpload).length, 1);
+  }
+});
