@@ -95,6 +95,34 @@ describe("DeviceDetailScreen confirmation preference", () => {
     }
   });
 
+  it("does not treat an unread confirmation preference as disabled and recovers on reopen", async () => {
+    const previous = window.electronStore;
+    const { createMockElectronStore } = await import("../../mock/mockElectronStore");
+    const key = "mock-electron-store:confirmOnOffPressActions.bot-1";
+    window.localStorage.setItem(key, "true");
+    const blocked = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw Error("blocked"); });
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const store = makeStore();
+    const mount = () => render(<Provider store={store}>
+      <DeviceDetailScreen deviceId="bot-1" onBack={jest.fn()} />
+    </Provider>);
+    try {
+      window.electronStore = createMockElectronStore();
+      const view = mount();
+      await act(async () => {});
+      expect(screen.getByLabelText("Confirm on/off/press actions")).toBeChecked();
+      blocked.mockRestore();
+      expect(window.localStorage.getItem(key)).toBe("true");
+      view.unmount();
+      mount();
+      await act(async () => {});
+      expect(screen.getByLabelText("Confirm on/off/press actions")).toBeChecked();
+    } finally {
+      window.localStorage.removeItem(key);
+      window.electronStore = previous;
+    }
+  });
+
   it("keeps the last saved value and reports a failed preference write", async () => {
     (window.electronStore.get as jest.Mock).mockResolvedValue(false);
     let resolveSave!: (value: unknown) => void;

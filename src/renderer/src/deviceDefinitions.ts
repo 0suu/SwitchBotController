@@ -341,12 +341,21 @@ const cameraImageFields: DeviceStatusField[] = [
 
 // Some camera responses include both forms. Keep a single URL with its own expiry.
 export function mergeCameraImageFields(definition: DeviceDefinition | undefined, status: Record<string, unknown>) {
-  if (!isObject(status.latestImage) || !("imageUrl" in status || "expireAt" in status)
-    || !definition?.statusFields?.includes(latestImage)) return status;
-  const { latestImage: nested, imageUrl, expireAt, ...rest } = status;
-  const image = hasImage(imageUrl) && (!hasImage(nested.imageUrl) || (nested.imageUrl === imageUrl && nested.expireAt == null))
-    ? { imageUrl, expireAt } : nested;
-  return { ...rest, latestImage: image };
+  if (!definition?.statusFields?.includes(latestImage)) return status;
+  const nested = isObject(status.latestImage) ? status.latestImage : undefined;
+  const nestedUrl = nested?.imageUrl;
+  const flatUrl = status.imageUrl;
+  if (!hasImage(nestedUrl) && !hasImage(flatUrl)) return status;
+
+  const { latestImage: _latestImage, imageUrl: _imageUrl, expireAt, ...rest } = status;
+  if (nested && hasImage(nestedUrl)) {
+    const flatExpiryMatchesImage = !hasImage(flatUrl) || flatUrl === nestedUrl;
+    const image = nested.expireAt == null && expireAt != null && flatExpiryMatchesImage
+      ? { ...nested, expireAt }
+      : nested;
+    return { ...rest, latestImage: image };
+  }
+  return { ...rest, latestImage: { imageUrl: flatUrl, ...(expireAt == null ? {} : { expireAt }) } };
 }
 
 const temperatureField: DeviceStatusField = {
@@ -1522,7 +1531,7 @@ const definitions: DeviceDefinition[] = [
       ...powerCommands,
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
       { label: "Color Temperature", command: COMMAND_SET_COLOR_TEMPERATURE, parameter: { type: "range", unit: "K", min: 2700, max: 6500, step: 100, defaultValue: 4000 } },
-      { label: "Color", command: COMMAND_SET_COLOR, parameter: { type: "text", defaultValue: "255:255:255", placeholder: "R:G:B (0-255)" } },
+      { label: "Color", command: COMMAND_SET_COLOR, parameter: { ...rgbParameter, defaultValue: "255:255:255" } },
       { label: "Light Effect", command: "setLightEffect", supplemental: true, parameter: lightEffectParameter(0) },
     ],
     statusFields: [

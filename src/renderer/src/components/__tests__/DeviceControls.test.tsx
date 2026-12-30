@@ -225,7 +225,11 @@ describe("DeviceControls", () => {
     ["Roller Shade", "setPosition", "37", 37],
     ["Relay Switch 2PM", "setPosition", "37", 37],
     ["Curtain", "setPosition", "25", "0,ff,25"],
-    ["Curtain", "setPosition", "0,ff,25", "0,ff,25"],
+    ...["0", "1", "ff"].flatMap(mode => [0, 25, 100].map(position => {
+      const value = `0,${mode},${position}`;
+      return ["Curtain", "setPosition", value, value] as const;
+    })),
+    ["RGBICWW Floor Lamp", "setColor", "#123456", "18:52:86"],
     ["Relay Switch 2PM", "setMode", "2;3", "2;3"],
     ["Blind Tilt", "setPosition", "up;60", "up;60"],
     ["Smart Fan", "setAllStatus", "on,2,4,120", "on,2,4,120"],
@@ -297,6 +301,9 @@ describe("DeviceControls", () => {
   });
 
   it.each([
+    ["Curtain", "setPosition", "0,2,25"],
+    ["Curtain", "setPosition", "0,1,101"],
+    ["RGBICWW Floor Lamp", "setColor", "256:0:0"],
     ["Humidifier", "setMode", "104"],
     ["Roller Shade", "setPosition", "101"],
     ["Relay Switch 2PM", "setPosition", "101"],

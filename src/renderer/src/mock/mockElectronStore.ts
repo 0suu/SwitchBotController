@@ -3,29 +3,37 @@ import type { ElectronStoreAPI } from "../global";
 const prefix = "mock-electron-store:";
 
 export const createMockElectronStore = (): ElectronStoreAPI => {
-  // Snapshot once. If browser storage is unavailable, retain this tab's edits in memory.
+  // Keep only this tab's edits in memory. An unreadable key is not a missing key.
   const unsaved = new Set<string>();
-  const memory: Record<string, unknown> = {};
-  try {
-    const storage = window.localStorage;
-    for (let i = 0; i < storage.length; i++) {
-      const name = storage.key(i);
-      if (!name?.startsWith(prefix)) continue;
-      const raw = storage.getItem(name);
-      if (raw === null) continue;
-      try { memory[name.slice(prefix.length)] = JSON.parse(raw); }
-      catch { memory[name.slice(prefix.length)] = raw; }
-    }
-  } catch {
-    // Storage may be blocked in private browsing.
-  }
+  const memory = new Map<string, unknown>();
+  const read = (key: string) => {
+    if (memory.has(key)) return memory.get(key);
+    const raw = window.localStorage.getItem(prefix + key);
+    if (raw === null) return undefined;
+    try { return JSON.parse(raw); }
+    catch { return raw; }
+  };
 
   return {
     isMemoryOnly: key => unsaved.has(key),
-    async get(key) { return memory[key]; },
-    async getAll() { return { ...memory }; },
+    async get(key) { return read(key); },
+    async getAll() {
+      const values = Object.fromEntries(memory);
+      try {
+        const storage = window.localStorage;
+        for (let i = 0; i < storage.length; i++) {
+          const name = storage.key(i);
+          if (!name?.startsWith(prefix)) continue;
+          const key = name.slice(prefix.length);
+          values[key] = read(key);
+        }
+      } catch {
+        // Demo startup can use defaults if the browser blocks persistent storage.
+      }
+      return values;
+    },
     async set(key, value) {
-      memory[key] = value;
+      memory.set(key, value);
       try {
         window.localStorage.setItem(prefix + key, JSON.stringify(value));
         unsaved.delete(key);
@@ -36,9 +44,10 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
       }
     },
     async delete(key) {
-      delete memory[key];
+      memory.set(key, undefined);
       try {
         window.localStorage.removeItem(prefix + key);
+        memory.delete(key);
         unsaved.delete(key);
         return { success: true };
       } catch {

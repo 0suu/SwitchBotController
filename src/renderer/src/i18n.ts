@@ -217,7 +217,7 @@ const en: Dictionary = {
   "Polling estimate": "{count} devices, every {seconds}s. Scheduled updates will use up to {daily} of {max} daily requests.",
   "Humidifier auto mode": "Auto mode",
   "Humidifier humidity mode": "Humidity mode",
-  "Humidifier drying mode": "Filter drying",
+  "Humidifier drying mode": "Drying mode",
   "Humidifier level 4": "Level 4",
   "Humidifier level 3": "Level 3",
   "Humidifier level 2": "Level 2",

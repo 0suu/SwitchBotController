@@ -35,6 +35,18 @@ describe("DeviceCard", () => {
     }
   }
 
+  it("uses validated RGB color input while keeping the RGBICWW Floor Lamp default", () => {
+    const parameter = deviceDefinitions.find(definition => definition.key === "rgbicwwFloorLamp")
+      ?.commands?.find(command => command.command === "setColor")?.parameter;
+    expect(parameter?.type).toBe("text");
+    if (parameter?.type !== "text") throw new Error("Expected text color parameter");
+    expect(parameter.defaultValue).toBe("255:255:255");
+    expect(parameter.validate?.("18:52:86")).toBe(true);
+    expect(parameter.validate?.("#123456")).toBe(true);
+    expect(parameter.validate?.("256:0:0")).toBe(false);
+    expect(parameter.mapValue?.("#123456")).toBe("18:52:86");
+  });
+
   it("has an icon for every visible device definition", () => {
     expect(deviceDefinitions.filter(def => !def.hide && !def.icon).map(def => def.key)).toEqual([]);
   });
@@ -171,6 +183,15 @@ describe("DeviceCard", () => {
       expect(getDetailReadings(type, { ...flat, latestImage: nested }).map(row => row.value)).toEqual([
         "Available", new Date(1910000000000).toLocaleString(),
       ]);
+      expect(getDetailReadings(type, {
+        latestImage: { imageUrl: nested.imageUrl }, expireAt: 1900000000,
+      }).map(row => row.value)).toEqual(["Available", new Date(1900000000000).toLocaleString()]);
+      expect(getDetailReadings(type, {
+        latestImage: null, ...flat,
+      }).map(row => row.value)).toEqual(["Available", new Date(1900000000000).toLocaleString()]);
+      expect(getDetailReadings(type, {
+        latestImage: { imageUrl: nested.imageUrl }, ...flat,
+      }).map(row => row.value)).toEqual(["Available"]);
     }
   );
 
@@ -320,6 +341,11 @@ describe("DeviceCard", () => {
     expectReadings(reading);
     const [field] = getDetailReadings("Humidifier", { childLock });
     expect(translate(language, String(field.value))).toBe(expected);
+  });
+
+  it("separates the English drying mode and filter activity labels", () => {
+    renderCard("Humidifier2", { mode: 8, drying: false });
+    expectReadings("Mode: Drying mode", "Filter drying: Stopped");
   });
 
   it("distinguishes the selected drying mode from active filter drying", () => {

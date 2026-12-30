@@ -92,7 +92,7 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
       const raw = customParameter.trim();
       const number = Number(raw);
       const preset = spec.presets?.some(item => item.parameter(spec.defaultValue ?? spec.min) === raw);
-      const encodedCurtainPosition = command === "setPosition" && /^0,ff,(?:0|[1-9]\d?|100)$/.test(raw);
+      const encodedCurtainPosition = command === "setPosition" && /^0,(?:0|1|ff),(?:0|[1-9]\d?|100)$/.test(raw);
       if (preset || (spec.mapValue && encodedCurtainPosition)) {
         // Keep string presets and the API's legacy Curtain encoding intact.
         parameter = raw;

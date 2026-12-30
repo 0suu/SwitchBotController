@@ -214,6 +214,9 @@ export const mockSwitchBotBridge = {
     if (spec && "validateJson" in spec && spec.validateJson && !spec.validateJson(parameter)) {
       return { success: false, error: "Invalid command parameter" };
     }
+    if (spec?.type === "text" && spec.validate && !spec.validate(String(parameter))) {
+      return { success: false, error: "Invalid command parameter" };
+    }
     switch (command) {
       case "turnOn":
       case "turnOff":
@@ -246,9 +249,6 @@ export const mockSwitchBotBridge = {
         break;
       }
       case "setPosition": {
-        if (spec?.type === "text" && spec.validate && !spec.validate(String(parameter))) {
-          return { success: false, error: "Invalid position" };
-        }
         const [direction, angle] = String(parameter).split(";");
         const position = Number(angle ?? String(parameter).split(",").pop());
         if (!Number.isFinite(position) || position < 0 || position > 100) {
@@ -317,7 +317,7 @@ export const mockSwitchBotBridge = {
       }
       case "childLock":
       case "setChildLock":
-        if (command === "childLock" && !enumAccepts(commandDefinition.parameter, parameter)) {
+        if (!enumAccepts(commandDefinition.parameter, parameter)) {
           return { success: false, error: "Invalid child lock state" };
         }
         status.childLock = parameter;

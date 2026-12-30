@@ -78,6 +78,18 @@ it("simulates WeatherStation custom quote and page commands, including empty pag
   expect((await status(id))?.hasCustomPage).toBeUndefined();
 });
 
+it("validates relay modes and air-purifier child locks from their device definitions", async () => {
+  const relayId = "mock-relaySwitchDual";
+  const relayBefore = await status(relayId);
+  expect((await demo.sendCommand(relayId, "setMode", "3;1")).success).toBe(false);
+  expect(await status(relayId)).toEqual(relayBefore);
+
+  const purifierId = "mock-airPurifier";
+  const purifierBefore = await status(purifierId);
+  expect((await demo.sendCommand(purifierId, "setChildLock", 2)).success).toBe(false);
+  expect(await status(purifierId)).toEqual(purifierBefore);
+});
+
 it("simulates lighting effects with an object parameter and rejects malformed IDs", async () => {
   const id = "mock-rgbicwwStripLight";
   expect((await demo.sendCommand(id, "setLightEffect", { effectId: 22 })).success).toBe(true);
