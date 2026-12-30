@@ -38,7 +38,7 @@ jobs:
       - name: Validate and set version locally
         shell: bash
         run: |
-          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
+          [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
       - run: npm ci
       - run: npm run typecheck
@@ -72,19 +72,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Test release asset safety checks
+        run: node --test scripts/release-assets.test.cjs
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
           merge-multiple: true
           path: release
-      - name: Verify artifacts and create a single draft
+      - name: Verify artifacts and create or resume the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for extension in exe dmg zip yml; do
-            compgen -G "release/*.$extension" >/dev/null || exit 1
-          done
-          test "$(find release -maxdepth 1 -name '*.yml' | wc -l)" -ge 2
+          [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
           git add package.json package-lock.json
           if git rev-parse --verify --quiet "refs/tags/$RELEASE_VERSION"; then
@@ -99,9 +100,4 @@ jobs:
             git tag "$RELEASE_VERSION"
             git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/$RELEASE_VERSION"
           fi
-          if gh release view "$RELEASE_VERSION" --json isDraft > draft.json; then
-            jq -e .isDraft draft.json
-            gh release upload "$RELEASE_VERSION" release/* --clobber
-          else
-            gh release create "$RELEASE_VERSION" release/* --verify-tag --draft --generate-notes
-          fi
+          node scripts/release-assets.cjs sync "$RELEASE_VERSION" release "$GITHUB_REPOSITORY"
