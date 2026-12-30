@@ -140,6 +140,12 @@ async function inspectLocalAssets(directory, version) {
   }
 
   await verifyUpdateMetadata(assets, version);
+  for (const name of names) {
+    if (name.endsWith('.dmg') && !names.has(name.replace(/\.dmg$/, '.zip')) ||
+        name.endsWith('.zip') && !names.has(name.replace(/\.zip$/, '.dmg'))) {
+      fail(`macOS installer and updater architectures do not match: ${name}`);
+    }
+  }
 
   return assets.sort((left, right) => left.name.localeCompare(right.name));
 }
@@ -198,7 +204,7 @@ function compareAssets(localAssets, release) {
   return missing;
 }
 
-async function syncRelease({ version, directory, repository, runGh }) {
+async function syncRelease({ version, directory, repository, runGh, verifyOnly = false }) {
   if (!repository) fail('GITHUB_REPOSITORY is required.');
   const localAssets = await inspectLocalAssets(directory, version);
 
@@ -235,6 +241,10 @@ async function syncRelease({ version, directory, repository, runGh }) {
   };
 
   let releaseRef = await findRelease();
+  if (verifyOnly) {
+    if (releaseRef) compareAssets(localAssets, await fetchRelease(releaseRef.id));
+    return;
+  }
   if (!releaseRef) {
     const create = await runGh([
       'release', 'create', version,
@@ -272,13 +282,14 @@ async function main(argv) {
     await inspectLocalAssets(argv[2], argv[1]);
     return;
   }
-  if (argv.length !== 4 || argv[0] !== 'sync') {
+  if (argv.length !== 4 || !['verify', 'sync'].includes(argv[0])) {
     fail('Usage: node scripts/release-assets.cjs verify|sync <version> <release-directory> [owner/repository]');
   }
   await syncRelease({
     version: argv[1],
     directory: argv[2],
     repository: argv[3],
+    verifyOnly: argv[0] === 'verify',
     runGh,
   });
   console.log('Release draft assets verified.');

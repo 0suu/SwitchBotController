@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -79,6 +79,7 @@ function makeFakeGh({ release = null, apiTag = null, listError = false, releaseP
       return { status: 0, stdout: JSON.stringify({ count: 0, matches: [] }), stderr: '' };
     }
     if (isUpload(args)) {
+      assert.deepEqual(args.slice(2, 7), ['--method', 'POST', '-H', 'Content-Type: application/octet-stream', '--input']);
       assert.equal(currentRelease.draft, true);
       const asset = await assetFromPath(args[args.indexOf('--input') + 1]);
       assert.equal(args[1], `https://uploads.github.com/repos/${REPOSITORY}/releases/42/assets?name=${asset.name}`);
@@ -91,6 +92,7 @@ function makeFakeGh({ release = null, apiTag = null, listError = false, releaseP
       return { status: 0 };
     }
     if (args[0] === 'api') {
+      assert.deepEqual(args, ['api', `repos/${REPOSITORY}/releases/${currentRelease?.id ?? 42}`]);
       if (!currentRelease) return { status: 1, stdout: '', stderr: 'release not found' };
       return { status: 0, stdout: JSON.stringify({
         ...currentRelease,
@@ -430,4 +432,28 @@ test('an unexpected installer or unfinished upload stops subsequent writes', asy
     await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh }), /unexpected|not uploaded/);
     assert.equal(fake.calls.filter(isUpload).length, 1);
   }
+});
+
+test('preflight inspects the draft before tagging and never creates or uploads assets', async (t) => {
+  const directory = await makeFixture(t);
+  const options = { version: VERSION, directory, repository: REPOSITORY, verifyOnly: true };
+  for (const release of [null, { draft: true, prerelease: false, assets: [] }]) {
+    const fake = makeFakeGh({ release });
+    await syncRelease({ ...options, runGh: fake.runGh });
+    assert.ok(fake.calls.every(args => args[0] === 'api' && !isUpload(args)));
+  }
+  const conflict = await assetFromPath(path.join(directory, 'latest.yml'), { size: 10 });
+  const fake = makeFakeGh({ release: { draft: true, prerelease: false, assets: [conflict] } });
+  await assert.rejects(syncRelease({ ...options, runGh: fake.runGh }), /does not match this build/);
+  assert.equal(fake.calls.some(isUpload), false);
+});
+
+test('macOS updater and disk image must target the same architecture', async (t) => {
+  const directory = await makeFixture(t);
+  const oldName = `SwitchBot-Controller-${VERSION}-mac-arm64.dmg`;
+  const newName = oldName.replace('arm64', 'x64');
+  await rename(path.join(directory, oldName), path.join(directory, newName));
+  const file = path.join(directory, 'latest-mac.yml');
+  await writeFile(file, (await readFile(file, 'utf8')).replace(oldName, newName));
+  await assert.rejects(inspectLocalAssets(directory, VERSION), /architectures do not match/);
 });
