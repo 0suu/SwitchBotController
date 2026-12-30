@@ -94,7 +94,8 @@ export const EnvironmentStatusBar: React.FC = () => {
     if (watts) return watts;
     const power = getFormattedValue(deviceId, "power");
     if (power && (typeof statusMap[deviceId]?.power === "number" || power.endsWith(" W"))) return power;
-    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage") ?? power;
+    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage") ?? power
+      ?? getFormattedValue(deviceId, "switchStatus");
   };
 
   const getReading = (deviceId: string, deviceType?: string): Reading | undefined => {

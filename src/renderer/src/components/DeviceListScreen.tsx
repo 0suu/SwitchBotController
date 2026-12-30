@@ -193,6 +193,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const handleDragStart = (id: string) => (event: React.DragEvent<HTMLDivElement>) => {
     // A selected text drag starts on the input and bubbles up to the card.
     if (event.target !== event.currentTarget) return;
+    if (press.current) press.current.moved = true;
     setDraggingId(id);
     setDragOverId(null);
     event.dataTransfer.effectAllowed = "move";
@@ -331,6 +332,9 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
             if (start && event.buttons === 1 && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
               start.moved = true;
             }
+          }}
+          onMouseLeave={() => {
+            if (press.current) press.current.moved = true;
           }}
           onClickCapture={event => {
             if (isReorderMode && event.detail > 0 && press.current?.moved) {
