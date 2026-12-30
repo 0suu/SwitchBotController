@@ -215,8 +215,13 @@ function App() {
               severity="warning"
               sx={{ mb: 2 }}
               action={
-                <Button color="inherit" size="small" onClick={() => dispatch(retryFailedPreferenceSaves())}>
-                  {t("Retry save")}
+                <Button
+                  color="inherit"
+                  size="small"
+                  disabled={unsavedPreferences === "retrying"}
+                  onClick={() => dispatch(retryFailedPreferenceSaves())}
+                >
+                  {t(unsavedPreferences === "retrying" ? "Saving…" : "Retry save")}
                 </Button>
               }
             >

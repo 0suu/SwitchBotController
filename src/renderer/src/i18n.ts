@@ -93,6 +93,7 @@ const en: Dictionary = {
   "Interval (sec)": "Interval (sec)",
   Save: "Save",
   "Retry save": "Retry save",
+  "Saving…": "Saving…",
   "Some settings could not be saved. They are active for this session only.":
     "Some settings could not be saved. They are active for this session only.",
 
@@ -276,6 +277,7 @@ const ja: Dictionary = {
   "Interval (sec)": "間隔（秒）",
   Save: "保存",
   "Retry save": "保存を再試行",
+  "Saving…": "保存中…",
   "Some settings could not be saved. They are active for this session only.":
     "設定を保存できませんでした。このセッション中のみ有効です。",
 

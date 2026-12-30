@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import settings, { setLanguage, setPinnedEnvironmentDeviceIds, setTheme } from "../slices/settingsSlice";
+import settings, { setLanguage, setPinnedEnvironmentDeviceIds, setPollingInterval, setTheme } from "../slices/settingsSlice";
 import devices, { setDeviceOrder } from "../slices/deviceSlice";
 import scenes, { setNightLightSceneForDevice, setSceneOrder } from "../slices/sceneSlice";
 import { createPreferencePersistenceMiddleware, retryFailedPreferenceSaves } from "../store";
@@ -25,6 +25,7 @@ it("persists user settings and device, scene and night-light order actions throu
   const store = makeStore();
   store.dispatch(setTheme("light"));
   store.dispatch(setLanguage("ja"));
+  store.dispatch(setPollingInterval(172800));
   store.dispatch(setPinnedEnvironmentDeviceIds(["meter", "plug"]));
   store.dispatch(setDeviceOrder(["plug", "meter"]));
   store.dispatch(setSceneOrder(["scene-2", "scene-1"]));
@@ -33,6 +34,7 @@ it("persists user settings and device, scene and night-light order actions throu
   expect(prefs.set.mock.calls).toEqual([
     ["theme", "light"],
     ["language", "ja"],
+    ["pollingIntervalSeconds", 172800],
     ["pinnedEnvironmentDeviceIds", ["meter", "plug"]],
     ["deviceOrder", ["plug", "meter"]],
     ["sceneOrder", ["scene-2", "scene-1"]],
@@ -49,16 +51,16 @@ it("ignores stale save results and keeps the latest failed value for retry", asy
 
   requests[1].resolve({ success: false });
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(true);
+  expect(store.getState().settings.unsavedPreferences).toBe("failed");
   requests[0].resolve({ success: true });
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(true);
+  expect(store.getState().settings.unsavedPreferences).toBe("failed");
 
   store.dispatch(retryFailedPreferenceSaves());
   expect(prefs.set.mock.calls).toEqual([["theme", "dark"], ["theme", "light"], ["theme", "light"]]);
   requests[2].resolve({ success: true });
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(false);
+  expect(store.getState().settings.unsavedPreferences).toBeNull();
 });
 
 it("ignores a late failure after the newest save succeeded", async () => {
@@ -72,7 +74,7 @@ it("ignores a late failure after the newest save succeeded", async () => {
   requests[0].resolve({ success: false });
   await flushSaves();
   expect(store.getState().settings.theme).toBe("light");
-  expect(store.getState().settings.unsavedPreferences).toBe(false);
+  expect(store.getState().settings.unsavedPreferences).toBeNull();
 });
 
 it("retries only failed keys and clears the warning after the final successful retry", async () => {
@@ -86,7 +88,7 @@ it("retries only failed keys and clears the warning after the final successful r
   requests[1].resolve({ success: false, error: "disk full" });
   requests[2].resolve({ success: false });
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(true);
+  expect(store.getState().settings.unsavedPreferences).toBe("failed");
   expect(store.getState().settings.theme).toBe("light");
   expect(store.getState().devices.deviceOrder).toEqual(["plug", "meter"]);
 
@@ -99,7 +101,7 @@ it("retries only failed keys and clears the warning after the final successful r
   requests[4].resolve({ success: false });
   requests[5].resolve({ success: true });
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(true);
+  expect(store.getState().settings.unsavedPreferences).toBe("failed");
 
   store.dispatch(retryFailedPreferenceSaves());
   expect(prefs.set.mock.calls.map(([key]) => key)).toEqual([
@@ -108,7 +110,7 @@ it("retries only failed keys and clears the warning after the final successful r
   expect(requests[6]).toMatchObject({ key: "language", value: "ja" });
   requests[6].resolve({ success: true });
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(false);
+  expect(store.getState().settings.unsavedPreferences).toBeNull();
 });
 
 it("shows a warning when the preference bridge rejects", async () => {
@@ -116,5 +118,24 @@ it("shows a warning when the preference bridge rejects", async () => {
   prefs.set.mockRejectedValueOnce(new Error("storage unavailable"));
   store.dispatch(setPinnedEnvironmentDeviceIds(["meter"]));
   await flushSaves();
-  expect(store.getState().settings.unsavedPreferences).toBe(true);
+  expect(store.getState().settings.unsavedPreferences).toBe("failed");
+});
+
+it("retries the saved polling interval, scene order and night-light assignment together", async () => {
+  const store = makeStore();
+  prefs.set.mockResolvedValue({ success: false });
+  store.dispatch(setPollingInterval(172800));
+  store.dispatch(setSceneOrder(["scene"]));
+  store.dispatch(setNightLightSceneForDevice({ deviceId: "lamp", sceneId: "scene" }));
+  await flushSaves();
+  prefs.set.mockResolvedValue({ success: true });
+  store.dispatch(retryFailedPreferenceSaves());
+  expect(store.getState().settings.unsavedPreferences).toBe("retrying");
+  await flushSaves();
+  expect(prefs.set.mock.calls.slice(3)).toEqual([
+    ["pollingIntervalSeconds", 172800],
+    ["sceneOrder", ["scene"]],
+    ["nightLightSceneAssignments", { lamp: "scene" }],
+  ]);
+  expect(store.getState().settings.unsavedPreferences).toBeNull();
 });

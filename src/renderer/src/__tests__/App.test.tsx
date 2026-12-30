@@ -191,14 +191,13 @@ it("shows a localized save warning and clears it after Retry save succeeds", asy
   expect(screen.getByText(warning)).toBeInTheDocument();
   expect(store.getState().settings.theme).toBe("light");
 
-  preferences.set.mockResolvedValueOnce({ success: true });
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "保存を再試行" }));
-    await Promise.resolve();
-    await Promise.resolve();
-  });
+  let finish!: (value: { success: boolean }) => void;
+  preferences.set.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "保存を再試行" }));
+  expect(screen.getByRole("button", { name: "保存中…" })).toBeDisabled();
+  await act(async () => { finish({ success: true }); });
   expect(screen.queryByText(warning)).toBeNull();
-  expect(store.getState().settings.unsavedPreferences).toBe(false);
+  expect(store.getState().settings.unsavedPreferences).toBeNull();
   expect(preferences.set).toHaveBeenCalledWith("theme", "light");
   expect(preferences.set).toHaveBeenCalledTimes(3); // Includes the startup last-view preference.
 });

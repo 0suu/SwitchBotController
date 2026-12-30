@@ -7,7 +7,7 @@ import { sessionChanged, sessionRefreshed } from "../session";
 
 export interface SettingsState {
   hasCredentials: boolean;
-  unsavedPreferences: boolean;
+  unsavedPreferences: "failed" | "retrying" | null;
   isTokenValidated: boolean;
   authBusy: boolean;
   initialized: boolean;
@@ -21,7 +21,7 @@ export interface SettingsState {
 
 const initialState: SettingsState = {
   hasCredentials: isMockMode,
-  unsavedPreferences: false,
+  unsavedPreferences: null,
   isTokenValidated: false,
   authBusy: false,
   initialized: false,
@@ -59,7 +59,7 @@ const settingsSlice = createSlice({
     setPinnedEnvironmentDeviceIds(state, { payload }: PayloadAction<string[]>) {
       state.pinnedEnvironmentDeviceIds = payload;
     },
-    setUnsavedPreferences(state, { payload }: PayloadAction<boolean>) {
+    setUnsavedPreferences(state, { payload }: PayloadAction<SettingsState["unsavedPreferences"]>) {
       state.unsavedPreferences = payload;
     },
   },
