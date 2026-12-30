@@ -2,7 +2,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import settings, { setLanguage, setPinnedEnvironmentDeviceIds, setPollingInterval, setTheme } from "../slices/settingsSlice";
 import devices, { setDeviceOrder } from "../slices/deviceSlice";
 import scenes, { setNightLightSceneForDevice, setSceneOrder } from "../slices/sceneSlice";
-import { createPreferencePersistenceMiddleware, retryFailedPreferenceSaves } from "../store";
+import { store as appStore, createPreferencePersistenceMiddleware, retryFailedPreferenceSaves } from "../store";
 
 const prefs = window.electronStore as jest.Mocked<typeof window.electronStore>;
 const makeStore = () => configureStore({
@@ -22,7 +22,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 it("persists user settings and device, scene and night-light order actions through one middleware", () => {
-  const store = makeStore();
+  const store = appStore;
   store.dispatch(setTheme("light"));
   store.dispatch(setLanguage("ja"));
   store.dispatch(setPollingInterval(172800));
@@ -140,4 +140,22 @@ it("retries the saved polling interval, scene order and night-light assignment t
     ["nightLightSceneAssignments", { lamp: "scene" }],
   ]);
   expect(store.getState().settings.unsavedPreferences).toBeNull();
+});
+
+it("keeps an edit made while a failed setting is being retried", async () => {
+  const store = makeStore();
+  const requests: SaveRequest[] = [];
+  prefs.set.mockImplementation((key, value) => new Promise(resolve => requests.push({ key, value, resolve })));
+  store.dispatch(setTheme("dark"));
+  requests[0].resolve({ success: false });
+  await flushSaves();
+  store.dispatch(retryFailedPreferenceSaves());
+  store.dispatch(setTheme("light"));
+  expect(store.getState().settings.unsavedPreferences).toBe("retrying");
+  requests[2].resolve({ success: true });
+  requests[1].resolve({ success: false });
+  await flushSaves();
+  store.dispatch(retryFailedPreferenceSaves());
+  expect(store.getState().settings.unsavedPreferences).toBeNull();
+  expect(prefs.set.mock.calls).toEqual([["theme", "dark"], ["theme", "dark"], ["theme", "light"]]);
 });

@@ -210,10 +210,15 @@ function App() {
         </HideOnScroll>
         <Container component="main" maxWidth="lg" sx={{ flexGrow: 1, py: { xs: 2, md: 4 } }}>
           {isMockMode && <Alert severity="info" sx={{ mb: 2 }}>{t("Demo only")}</Alert>}
+          {!initialized ? <LinearProgress /> :
+            !isTokenValid && validationError && validationMessage && currentView !== "settings" ?
+              <Alert severity="error" action={<Button disabled={authBusy} onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>}>
+                {t(validationMessage)}
+              </Alert> : renderView()}
           {unsavedPreferences && (
             <Alert
               severity="warning"
-              sx={{ mb: 2 }}
+              sx={{ position: "sticky", bottom: 0, zIndex: 1, mt: 2 }}
               action={
                 <Button
                   color="inherit"
@@ -228,11 +233,6 @@ function App() {
               {t("Some settings could not be saved. They are active for this session only.")}
             </Alert>
           )}
-          {!initialized ? <LinearProgress /> :
-            !isTokenValid && validationError && validationMessage && currentView !== "settings" ?
-              <Alert severity="error" action={<Button disabled={authBusy} onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>}>
-                {t(validationMessage)}
-              </Alert> : renderView()}
         </Container>
       </Box>
 
