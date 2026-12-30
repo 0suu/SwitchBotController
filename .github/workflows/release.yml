@@ -87,6 +87,7 @@ jobs:
         run: |
           [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
+          node scripts/release-assets.cjs verify "$RELEASE_VERSION" release
           git add package.json package-lock.json
           if git rev-parse --verify --quiet "refs/tags/$RELEASE_VERSION"; then
             # A retry may resume the exact same draft, never a different build or published version.

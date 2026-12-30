@@ -141,10 +141,12 @@ test('local inventory fails before contacting gh when a required updater file is
 test('only stable major.minor.patch versions are accepted', async (t) => {
   const directory = await makeFixture(t);
   const fake = makeFakeGh();
-  await assert.rejects(
-    syncRelease({ version: `${VERSION}-rc.1`, directory, repository: REPOSITORY, runGh: fake.runGh }),
-    /stable numeric version/,
-  );
+  for (const version of [`${VERSION}-rc.1`, `${VERSION}+build`, '01.2.3', 'v1.2.3', '1.2']) {
+    await assert.rejects(
+      syncRelease({ version, directory, repository: REPOSITORY, runGh: fake.runGh }),
+      /stable numeric version/,
+    );
+  }
   assert.equal(fake.calls.length, 0);
 });
 

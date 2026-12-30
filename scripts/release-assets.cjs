@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
-const { readdir, readFile, stat } = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
+const { readdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const yaml = require('js-yaml');
@@ -16,18 +17,10 @@ function assertFormalVersion(version) {
   }
 }
 
-function expectedArtifactKind(name, version) {
-  if (UPDATE_FILES.has(name)) return 'update';
-
+function isReleaseAsset(name, version) {
   const prefix = `SwitchBot-Controller-${version}-`;
-  if (!name.startsWith(prefix)) return null;
-
-  const tail = name.slice(prefix.length);
-  if (/^win-[A-Za-z0-9._-]+\.exe$/.test(tail)) return 'windows-installer';
-  if (/^mac-[A-Za-z0-9._-]+\.(?:dmg|zip)$/.test(tail)) return 'mac-installer';
-  if (/^win-[A-Za-z0-9._-]+\.exe\.blockmap$/.test(tail)) return 'blockmap';
-  if (/^mac-[A-Za-z0-9._-]+\.(?:dmg|zip)\.blockmap$/.test(tail)) return 'blockmap';
-  return null;
+  return UPDATE_FILES.has(name) || (name.startsWith(prefix) &&
+    /^(?:win-[a-z0-9]+\.exe|mac-[a-z0-9]+\.(?:dmg|zip))(?:\.blockmap)?$/.test(name.slice(prefix.length)));
 }
 
 function isManagedReleaseAsset(name) {
@@ -76,7 +69,6 @@ async function verifyUpdateMetadata(assets, version) {
       fail(`Update metadata path is missing from files: ${metadataName}`);
     }
     const pathAsset = byName.get(metadata.path);
-    if (!pathAsset) fail(`Update metadata references a missing installer: ${metadata.path}`);
     if (metadata.sha512 !== pathAsset.sha512) fail(`Update metadata SHA-512 does not match the installer: ${metadata.path}`);
     if (metadata.size !== undefined && metadata.size !== pathAsset.size) {
       fail(`Update metadata size does not match the installer: ${metadata.path}`);
@@ -91,9 +83,8 @@ async function inspectLocalAssets(directory, version) {
   const assets = [];
   const names = new Set();
   for (const entry of entries) {
-    const kind = expectedArtifactKind(entry.name, version);
-    if (!kind) {
-      if (entry.name.endsWith('.exe') || entry.name.endsWith('.dmg') || entry.name.endsWith('.zip') || entry.name.endsWith('.blockmap') || entry.name.endsWith('.yml')) {
+    if (!isReleaseAsset(entry.name, version)) {
+      if (/\.(exe|dmg|zip|blockmap|yml)$/i.test(entry.name)) {
         fail(`Unexpected release artifact name: ${entry.name}`);
       }
       continue;
@@ -105,16 +96,18 @@ async function inspectLocalAssets(directory, version) {
     names.add(key);
 
     const filePath = path.join(directory, entry.name);
-    const fileStat = await stat(filePath);
-    if (fileStat.size <= 0) fail(`Release artifact is empty: ${entry.name}`);
-    const contents = await readFile(filePath);
+    let size = 0;
+    const sha256 = createHash('sha256');
+    const sha512 = createHash('sha512');
+    for await (const chunk of createReadStream(filePath)) {
+      size += chunk.length;
+      sha256.update(chunk);
+      sha512.update(chunk);
+    }
+    if (!size) fail(`Release artifact is empty: ${entry.name}`);
     assets.push({
-      name: entry.name,
-      path: filePath,
-      size: fileStat.size,
-      sha256: createHash('sha256').update(contents).digest('hex'),
-      sha512: createHash('sha512').update(contents).digest('base64'),
-      kind,
+      name: entry.name, path: filePath, size,
+      sha256: sha256.digest('hex'), sha512: sha512.digest('base64'),
     });
   }
 
@@ -198,9 +191,7 @@ function compareAssets(localAssets, release) {
 }
 
 async function syncRelease({ version, directory, repository, runGh }) {
-  assertFormalVersion(version);
   if (!repository) fail('GITHUB_REPOSITORY is required.');
-  if (typeof runGh !== 'function') fail('A gh command runner is required.');
   const localAssets = await inspectLocalAssets(directory, version);
   const assetPaths = localAssets.map((asset) => asset.path);
 
@@ -266,8 +257,12 @@ function runGh(args) {
 }
 
 async function main(argv) {
+  if (argv.length === 3 && argv[0] === 'verify') {
+    await inspectLocalAssets(argv[2], argv[1]);
+    return;
+  }
   if (argv.length !== 4 || argv[0] !== 'sync') {
-    fail('Usage: node scripts/release-assets.cjs sync <version> <release-directory> <owner/repository>');
+    fail('Usage: node scripts/release-assets.cjs verify|sync <version> <release-directory> [owner/repository]');
   }
   await syncRelease({
     version: argv[1],
@@ -285,4 +280,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { compareAssets, inspectLocalAssets, syncRelease };
+module.exports = { inspectLocalAssets, syncRelease };
