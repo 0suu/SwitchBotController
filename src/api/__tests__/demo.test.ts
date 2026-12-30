@@ -270,6 +270,24 @@ it("retains preferences after reload and respects edits when persistence fails",
   spy.mockRestore();
 });
 
+it("rereads saved settings across tabs and surfaces a transient draft read failure", async () => {
+  const first = createMockElectronStore();
+  const second = createMockElectronStore();
+  const key = "confirmOnOffPressActions.bot";
+  await first.set(key, false);
+  await second.set(key, true);
+  await expect(first.get(key)).resolves.toBe(true);
+  const read = jest.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
+    throw new DOMException("Transient error", "SecurityError");
+  });
+  try {
+    await expect(first.get("deviceControlDrafts.lamp.light")).rejects.toMatchObject({ name: "SecurityError" });
+  } finally {
+    read.mockRestore();
+    await first.delete(key);
+  }
+});
+
 it("keeps demo drafts in memory when site storage is blocked, without disabling confirmations", async () => {
   const store = createMockElectronStore();
   const key = "deviceControlDrafts.lamp.light";
@@ -376,7 +394,7 @@ it("updates the original humidifier's output and auto mode in the demo", async (
     expect(reading?.auto).toBe(preset === "auto");
     expect(reading).not.toHaveProperty("nebulizationEfficiency");
   }
-  for (const invalidOutput of [-1, 101, 100.1, "50", "104"]) {
+  for (const invalidOutput of [-1, 101, 0.5, 50.5, 100.1, "50", "104"]) {
     const before = await status(id);
     expect((await demo.sendCommand(id, "setMode", invalidOutput)).success).toBe(false);
     expect(await status(id)).toEqual(before);

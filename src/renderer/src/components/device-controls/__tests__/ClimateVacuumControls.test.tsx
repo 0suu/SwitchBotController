@@ -209,6 +209,17 @@ it.each([
   expect(send).toHaveBeenCalledWith("startClean", { action, param }, "command", false);
 });
 
+it.each(["S10", "S20"])("preserves the v1.3.2 %s cleaning draft without inventing a cycle count", async model => {
+  const command = { action: "sweep", param: { fanLevel: 2, waterLevel: 1 } };
+  const startClean = JSON.stringify(command);
+  (window.electronStore.get as jest.Mock).mockResolvedValueOnce({ startClean });
+  const send = await renderControls("Robot Vacuum Cleaner " + model);
+  expect(screen.getByRole("textbox", { name: "Start Clean" })).toHaveValue(startClean);
+  fireEvent.click(screen.getByRole("button", { name: "Start Clean" }));
+  expect(send).toHaveBeenCalledWith("startClean", command, "command", false);
+  expect(send.mock.calls[0][1].param).not.toHaveProperty("times");
+});
+
 it("permits a single valid change on K11+ Pro and rejects empty or invalid changes", () => {
   const spec = findDeviceDefinition("K11+ Pro")?.commands?.find(cmd => cmd.command === "changeParam")?.parameter;
   if (spec?.type !== "text") throw new Error("Missing vacuum settings");

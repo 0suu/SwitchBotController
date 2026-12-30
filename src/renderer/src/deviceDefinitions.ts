@@ -594,17 +594,17 @@ function validEvaporativeHumidifierMode(value: unknown) {
 const positiveInteger = (value: unknown, max: number) =>
   typeof value === "number" && Number.isInteger(value) && value > 0 && value <= max;
 
-function validVacuumSettings(value: unknown, water: boolean, maxCycles: number, partial = false) {
+function validVacuumSettings(value: unknown, { water = true, maxCycles = 2639999, partial = false, optionalTimes = false } = {}) {
   if (!isObject(value)) return false;
   const { fanLevel, times, waterLevel } = value;
   if (fanLevel === undefined && times === undefined && waterLevel === undefined) return false;
   return ((partial && fanLevel === undefined) || positiveInteger(fanLevel, 4))
-    && ((partial && times === undefined) || positiveInteger(times, maxCycles))
+    && (((partial || optionalTimes) && times === undefined) || positiveInteger(times, maxCycles))
     && (water ? (partial && waterLevel === undefined) || positiveInteger(waterLevel, 2) : waterLevel === undefined);
 }
 
 // K-series use "mop" without a water level at start. S-series use "sweep_mop" with one.
-function vacuumStart(mop: "mop" | "sweep_mop", maxCycles = 2639999): DeviceCommandDefinition {
+function vacuumStart(mop: "mop" | "sweep_mop", { maxCycles = 2639999, optionalTimes = false } = {}): DeviceCommandDefinition {
   const water = mop === "sweep_mop";
   return {
     label: "Start Clean", command: "startClean",
@@ -617,7 +617,7 @@ function vacuumStart(mop: "mop" | "sweep_mop", maxCycles = 2639999): DeviceComma
         : maxCycles === 2639999 ? "action sweep/sweep_mop, fanLevel 1-4, waterLevel 1-2, times 1-2639999"
           : "action sweep/sweep_mop, fanLevel 1-4, waterLevel 1-2, times 1+",
       validateJson: value => isObject(value) && (value.action === "sweep" || value.action === mop)
-        && validVacuumSettings(value.param, water, maxCycles),
+        && validVacuumSettings(value.param, { water, maxCycles, optionalTimes }),
     },
   };
 }
@@ -631,7 +631,7 @@ function vacuumChange({ water = true, partial = false, maxCycles = 2639999 } = {
       helperText: !water ? "fanLevel 1-4, times 1-2639999"
         : maxCycles === 2639999 ? "fanLevel 1-4, waterLevel 1-2, times 1-2639999"
           : "fanLevel 1-4, waterLevel 1-2, times 1+",
-      validateJson: value => validVacuumSettings(value, water, maxCycles, partial),
+      validateJson: value => validVacuumSettings(value, { water, maxCycles, partial }),
     },
   };
 }
@@ -1404,7 +1404,8 @@ const definitions: DeviceDefinition[] = [
     matchers: [...officialDeviceTypes.vacuumS10S20, "Floor Cleaning Robot S10", "Floor Cleaning Robot S20", "S20"],
     supportsStatus: true,
     commands: [
-      vacuumStart("sweep_mop"),
+      // The v1.3.2 S10/S20 input hint omitted times. Preserve these drafts verbatim.
+      vacuumStart("sweep_mop", { optionalTimes: true }),
       { label: "Add Water to Humidifier", command: "addWaterForHumi", description: "S10 refill caution" },
       { label: "Pause", command: "pause" },
       { label: "Dock", command: "dock" },
@@ -1745,7 +1746,7 @@ const definitions: DeviceDefinition[] = [
     matchers: [...officialDeviceTypes.vacuumS30, "Floor Cleaning Robot S30"],
     supportsStatus: true,
     commands: [
-      vacuumStart("sweep_mop", Number.MAX_SAFE_INTEGER),
+      vacuumStart("sweep_mop", { maxCycles: Number.MAX_SAFE_INTEGER }),
       { label: "Pause", command: "pause" },
       { label: "Dock", command: "dock" },
       { label: "Set Volume", command: "setVolume", parameter: { type: "range", min: 0, max: 100, defaultValue: 50 } },
@@ -2252,7 +2253,7 @@ export function getDetailReadings(deviceType: string | undefined, status: Record
     const field = definition?.statusFields?.find(item => item.key === key);
     if (field?.subFields && value && typeof value === "object") {
       const object = value as Record<string, unknown>;
-      const parts = field.subFields.filter(part => object[part.key] !== undefined);
+      const parts = field.subFields.filter(part => object[part.key] !== undefined || (field === latestImage && part.key === "imageUrl"));
       for (const part of parts) add(`${key}.${part.key}`, object[part.key], part);
       if (key === "filterElement") {
         for (const [name, reading] of Object.entries(object)) {

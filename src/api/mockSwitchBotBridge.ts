@@ -302,7 +302,7 @@ export const mockSwitchBotBridge = {
         }
         if (declared.key === "humidifier") {
           const range = spec?.type === "range" ? spec : undefined;
-          const manualOutput = range && typeof parameter === "number" && Number.isFinite(parameter)
+          const manualOutput = range && typeof parameter === "number" && Number.isInteger(parameter)
             && parameter >= range.min && parameter <= range.max;
           const preset = range?.presets?.some(item => item.parameter(range.defaultValue ?? range.min) === parameter);
           if (!manualOutput && !preset) return { success: false, error: "Invalid humidifier output" };

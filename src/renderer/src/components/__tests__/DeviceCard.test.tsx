@@ -175,6 +175,8 @@ describe("DeviceCard", () => {
       expect(getDetailReadings(type, {
         latestImage: { imageUrl: "", expireAt: 1900000000 }, imageUrl: " ", expireAt: 1900000000,
       }).map(row => row.value)).toEqual(["None", new Date(1900000000000).toLocaleString()]);
+      expect(getDetailReadings(type, { latestImage: { expireAt: 1900000000 } }).map(row => row.value))
+        .toEqual(["None", new Date(1900000000000).toLocaleString()]);
       const both = { ...flat, latestImage: {} };
       renderCard(type, both, "ja");
       expectReadings("最新の画像: あり");
