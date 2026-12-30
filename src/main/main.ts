@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
 import path from "path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -85,9 +85,14 @@ const demo = useDevServer
 // Separate Chromium storage and the single-instance lock as well as app preferences.
 if (demo) {
   const profile = path.join(app.getPath("userData"), "demo");
-  fs.mkdirSync(profile, { recursive: true });
-  app.setPath("userData", profile);
-  app.setPath("sessionData", profile);
+  try {
+    fs.mkdirSync(profile, { recursive: true });
+    app.setPath("userData", profile);
+    app.setPath("sessionData", profile);
+  } catch {
+    dialog.showErrorBox("SwitchBot Controller", "Cannot open the demo profile. Check the app data folder permissions.");
+    process.exit(1);
+  }
 }
 
 function openSettings() {
