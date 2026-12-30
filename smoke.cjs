@@ -10,8 +10,9 @@ fs.mkdirSync(profile);
 app.setPath("userData", profile);
 app.setPath("sessionData", profile);
 const demo = process.argv.includes("--demo");
-if (demo) {
+if (demo || process.argv.includes("--packaged")) {
   // Simulate a packaged app launched from a development shell with a real profile.
+  require("electron-updater").autoUpdater.checkForUpdates = async () => { throw Error("offline"); };
   Object.defineProperty(app, "isPackaged", { value: true });
   delete process.env.VITE_APP_MODE;
   process.env.NODE_ENV = "development";
@@ -26,6 +27,14 @@ let cloudCalls = 0;
 let networkRequests = 0;
 if (demo) {
   fs.writeFileSync(config, original);
+  const readFile = fs.readFileSync;
+  fs.readFileSync = function (file, ...args) {
+    if (file === config) {
+      console.error("Demo accessed the normal settings file");
+      app.exit(1);
+    }
+    return readFile.call(this, file, ...args);
+  };
   const updater = require("electron-updater").autoUpdater;
   updater.checkForUpdates = () => {
     // The real updater handles rejected checks. Fail the process directly.
@@ -34,6 +43,7 @@ if (demo) {
   };
   const listeners = updater.listenerCount("checking-for-update");
   app.once("browser-window-created", () => {
+    fs.readFileSync = readFile;
     assert.equal(updater.listenerCount("checking-for-update"), listeners);
   });
   require("./dist_electron/src/main/cloud.js").requestCloud = async () => {
@@ -56,8 +66,8 @@ app.once("browser-window-created", (_event, win) => {
   web.once("did-fail-load", (_event, code, reason) => { console.error(code, reason); app.exit(1); });
   web.once("did-finish-load", async () => {
     try {
+      assert.ok(web.getURL().startsWith("file:"));
       if (demo) {
-        assert.ok(web.getURL().startsWith("file:"));
         assert.notEqual(app.getPath("userData"), profile);
         assert.equal(app.getPath("sessionData"), app.getPath("userData"));
         for (let i = 0; i < 100; i++) {

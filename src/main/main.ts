@@ -78,9 +78,19 @@ const schema = {
 
 const rendererDir = path.join(app.getAppPath(), "dist_renderer");
 const useDevServer = !app.isPackaged && process.env.NODE_ENV === "development";
-const demo = useDevServer
-  ? process.env.VITE_APP_MODE === "mock"
-  : fs.existsSync(path.join(rendererDir, "demo.flag"));
+function isDemoRenderer() {
+  if (useDevServer) return process.env.VITE_APP_MODE === "mock";
+  try {
+    const mode = fs.readFileSync(path.join(rendererDir, "app-mode"), "utf8");
+    if (mode === "mock" || mode === "desktop") return mode === "mock";
+  } catch {
+    // Do not fall back to a real profile if the renderer bundle is incomplete.
+  }
+  dialog.showErrorBox("SwitchBot Controller", "Cannot determine the app mode. Rebuild or reinstall the app.");
+  process.exit(1);
+}
+
+const demo = isDemoRenderer();
 
 // Separate Chromium storage and the single-instance lock as well as app preferences.
 if (demo) {

@@ -11,11 +11,11 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    // Electron must know the bundled renderer is a demo before it creates a window.
-    !isWebBuild && appMode === "mock" && {
-      name: "desktop-demo",
+    // Both modes must be explicit before Electron can open a settings store.
+    !isWebBuild && {
+      name: "desktop-mode",
       generateBundle() {
-        this.emitFile({ type: "asset", fileName: "demo.flag", source: "mock" });
+        this.emitFile({ type: "asset", fileName: "app-mode", source: appMode === "mock" ? "mock" : "desktop" });
       },
     },
   ],
