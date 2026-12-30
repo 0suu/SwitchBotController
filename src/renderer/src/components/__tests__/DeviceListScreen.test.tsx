@@ -32,6 +32,66 @@ it("shows all devices without search or pagination and keeps the full order when
   expect(store.getState().devices.deviceOrder).toEqual(deviceList.map(d => d.deviceId));
 });
 
+it("keeps controls and their draft on the same device throughout a reorder", async () => {
+  const store = makeStore();
+  store.dispatch(sessionChanged({
+    deviceList: [{ ...deviceList[0], deviceType: "Color Bulb" }, deviceList[1]],
+    infraredRemoteList: [],
+  }));
+  const send = window.switchBotBridge.sendCommand as jest.Mock;
+  send.mockClear();
+  await act(async () => {
+    render(<Provider store={store}><DeviceListScreen onDeviceSelect={jest.fn()} /></Provider>);
+  });
+  const color = screen.getByLabelText<HTMLInputElement>("Color (#RRGGBB)");
+  const order = () => screen.getAllByText(/^Room /).map(label => label.textContent);
+  fireEvent.change(color, { target: { value: "#123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Reorder" }));
+  expect(screen.getByRole("button", { name: "Room 0" })).toBeDisabled();
+  const on = screen.getByRole("button", { name: "On" });
+  expect(on).toBeEnabled();
+  fireEvent.mouseDown(on, { clientX: 10, clientY: 10 });
+  fireEvent.mouseMove(on, { clientX: 44, clientY: 10, buttons: 1 });
+  fireEvent.mouseMove(on, { clientX: 10, clientY: 10, buttons: 1 });
+  fireEvent.mouseUp(on, { clientX: 10, clientY: 10 });
+  fireEvent.click(on, { detail: 1 });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.mouseDown(on, { clientX: 10, clientY: 10 });
+  fireEvent.mouseOut(on, { relatedTarget: document.body, buttons: 1 });
+  fireEvent.mouseUp(on, { clientX: 10, clientY: 10 });
+  fireEvent.click(on, { detail: 1 });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.mouseDown(on, { clientX: 8 });
+  fireEvent.mouseUp(on, { clientX: 30 });
+  fireEvent.click(on, { detail: 1 });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.mouseDown(on, { clientX: 10 });
+  fireEvent.mouseUp(on, { clientX: 12 });
+  await act(async () => { fireEvent.click(on, { detail: 1 }); });
+  expect(send.mock.calls).toEqual([["0", "turnOn", "default", "command"]]);
+  send.mockClear();
+  const target = screen.getByText("Room 1");
+  color.select();
+  fireEvent.dragStart(color, { dataTransfer: {} });
+  expect(fireEvent.dragOver(target)).toBe(true);
+  expect(fireEvent.drop(target)).toBe(true);
+  fireEvent.dragEnd(color);
+  expect(order()).toEqual(["Room 0", "Room 1"]);
+
+  fireEvent.dragStart(on.closest('[draggable="true"]')!, { dataTransfer: {} });
+  fireEvent.dragOver(target);
+  fireEvent.drop(target);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(send).not.toHaveBeenCalled();
+  expect(order()).toEqual(["Room 1", "Room 0"]);
+  expect(window.electronStore.set).toHaveBeenCalledWith("deviceOrder", ["1", "0"]);
+  expect(screen.getByLabelText("Color (#RRGGBB)")).toBe(color);
+  expect(color).toHaveValue("#123456");
+  expect(screen.getByRole("button", { name: "Room 0" })).toBeEnabled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Apply" })); });
+  expect(send.mock.calls).toEqual([["0", "setColor", "18:52:86", "command"]]);
+});
+
 it("only hides known physical models, including when a remote has the same name", () => {
   const store = makeStore();
   store.dispatch(sessionChanged({

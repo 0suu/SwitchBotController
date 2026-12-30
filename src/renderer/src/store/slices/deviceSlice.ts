@@ -68,7 +68,8 @@ function beginStatus(state: DeviceState, deviceId: string, requestId: string) {
   state.statusRequestIds[deviceId] = requestId;
   state.deviceStatusMetadata[deviceId] = {
     lastFetched: state.deviceStatusMetadata[deviceId]?.lastFetched ?? null,
-    lastError: null,
+    // A retry still displays the cached reading until a fresh response arrives.
+    lastError: state.deviceStatuses[deviceId] ? state.deviceStatusMetadata[deviceId]?.lastError ?? null : null,
   };
 }
 
@@ -76,6 +77,11 @@ interface StatusResult {
   deviceId: string;
   status?: DeviceStatusResponseBody;
   error?: string;
+}
+
+interface PolledRequest {
+  pollId: string;
+  requestId: string;
 }
 
 function finishStatus(state: DeviceState, requestId: string, sessionGeneration: number, result: StatusResult) {
@@ -98,7 +104,7 @@ function finishPoll(state: DeviceState, requestId: string) {
   state.pollRequestId = null;
   // A rate limit can leave queued devices unfinished. Keep newer manual requests.
   for (const [deviceId, owner] of Object.entries(state.statusRequestIds)) {
-    if (owner === requestId) delete state.statusRequestIds[deviceId];
+    if (owner?.startsWith(`${requestId}:`)) delete state.statusRequestIds[deviceId];
   }
 }
 
@@ -214,6 +220,7 @@ export const pollAllDeviceStatuses = createAsyncThunk(
     const workers = Math.max(1, MAX_CONCURRENT_STATUS_REQUESTS - active);
     let targets = selectPollTargets(state);
     let nextIndex = 0;
+    let sequence = 0;
     const worker = async () => {
       while (true) {
         const latest = getState() as RootState;
@@ -233,14 +240,16 @@ export const pollAllDeviceStatuses = createAsyncThunk(
         if (current.statusRequestIds[deviceId] ||
             current.deviceStatusMetadata[deviceId]?.completedPollId === requestId) continue;
 
-        dispatch(beginPolledStatusRequest({ requestId, deviceId }));
+        // Disabling and re-enabling cloud access can restart a device within this poll.
+        const request = { pollId: requestId, requestId: `${requestId}:${++sequence}` };
+        dispatch(beginPolledStatusRequest({ ...request, deviceId }));
         try {
           const status = await switchBotApi.getDeviceStatus(deviceId);
-          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result: { deviceId, status } }));
+          dispatch(completePolledStatusRequest({ ...request, sessionGeneration, result: { deviceId, status } }));
         } catch (error: any) {
           const limited = error instanceof SwitchBotError && error.status === 429;
           const result = { deviceId, error: limited ? API_RATE_LIMIT_ERROR : error.message || "Polling failed" };
-          dispatch(completePolledStatusRequest({ requestId, sessionGeneration, result }));
+          dispatch(completePolledStatusRequest({ ...request, sessionGeneration, result }));
         }
       }
     };
@@ -270,15 +279,16 @@ export const deviceSlice = createSlice({
   name: "devices",
   initialState,
   reducers: {
-    beginPolledStatusRequest: (state, { payload }: PayloadAction<{ requestId: string; deviceId: string }>) => {
-      if (state.pollRequestId === payload.requestId) beginStatus(state, payload.deviceId, payload.requestId);
+    beginPolledStatusRequest: (state, { payload }: PayloadAction<PolledRequest & { deviceId: string }>) => {
+      if (state.pollRequestId === payload.pollId) beginStatus(state, payload.deviceId, payload.requestId);
     },
     completePolledStatusRequest: (
       state,
-      action: PayloadAction<{ requestId: string; sessionGeneration: number; result: StatusResult }>
+      action: PayloadAction<PolledRequest & { sessionGeneration: number; result: StatusResult }>
     ) => {
-      const { requestId, sessionGeneration, result } = action.payload;
-      if (state.pollRequestId !== requestId || state.sessionGeneration !== sessionGeneration) return;
+      const { pollId, requestId, sessionGeneration, result } = action.payload;
+      if (state.pollRequestId !== pollId || state.sessionGeneration !== sessionGeneration) return;
+      // A 429 limits the whole client, even if this device has since been refreshed.
       if (result.error === API_RATE_LIMIT_ERROR && !state.pollingRetryAt) {
         state.pollRateLimitAttempts = Math.min(6, state.pollRateLimitAttempts + 1);
         const backoffMs = Math.min(15 * 60_000, 30_000 * 2 ** (state.pollRateLimitAttempts - 1));
@@ -331,6 +341,14 @@ export const deviceSlice = createSlice({
         (state, action) => {
           if (action.payload.sessionGeneration !== state.sessionGeneration || state.deviceListRequestId !== action.meta.requestId) return;
           state.devices = action.payload.devices;
+          // An omitted device may return during the same poll. Only explicit disablement invalidates its data.
+          for (const device of action.payload.devices) {
+            if (!("enableCloudService" in device) || device.enableCloudService !== false) continue;
+            const id = device.deviceId;
+            delete state.deviceStatuses[id];
+            delete state.deviceStatusMetadata[id];
+            delete state.statusRequestIds[id];
+          }
           state.deviceListRequestId = null;
         }
       )

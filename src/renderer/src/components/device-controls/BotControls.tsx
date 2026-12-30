@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { Box, Button, Chip, Stack } from "@mui/material";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
@@ -52,8 +52,9 @@ export const BotControls: React.FC<DeviceControlProps> = ({
     <>
       <SectionLabel label={t("Bot")} dense={dense} />
       {botModeType !== "unknown" && (
-        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: dense ? 0.5 : 1 }}>
-          <Chip label={`${t("Mode")}: ${botModeLabelMap[botModeType]}`} size="small" variant="outlined" />
+        <Stack direction="row" sx={dense ? { pb: 2 } : { mb: 1 }}>
+          <Chip label={`${t("Mode")}: ${botModeLabelMap[botModeType]}`} size="small" variant="outlined"
+            sx={dense ? { mt: -0.5, ml: -0.5 } : undefined} />
         </Stack>
       )}
       {(botModeType === "press" || botModeType === "customize") ? (

@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { shallowEqual, useDispatch, useSelector } from "react-redux";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -7,7 +7,6 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import ListItemText from "@mui/material/ListItemText";
 import ListItemIcon from "@mui/material/ListItemIcon";
-import Divider from "@mui/material/Divider";
 import ThermostatIcon from "@mui/icons-material/Thermostat";
 import WaterDropIcon from "@mui/icons-material/WaterDrop";
 import Co2Icon from "@mui/icons-material/Co2";
@@ -23,11 +22,13 @@ import {
   selectPinnedEnvironmentDeviceIds,
   setPinnedEnvironmentDeviceIds,
 } from "../store/slices/settingsSlice";
-import { getStatusFieldsForDevice, supportsEnvironmentStatus } from "../deviceDefinitions";
+import { getStatusFieldsForDevice, normalizeStatusValue, supportsEnvironmentStatus } from "../deviceDefinitions";
 import { useTranslation } from "../useTranslation";
 
 const getSnapshot = () => window.innerWidth;
 const getServerSnapshot = () => 1024;
+
+type Reading = string | { temp: string; hum: string; co2?: string };
 
 const subscribeToResize = (onStoreChange: () => void) => {
   window.addEventListener("resize", onStoreChange);
@@ -60,6 +61,9 @@ export const EnvironmentStatusBar: React.FC = () => {
     });
     return next;
   }, shallowEqual);
+  const failedIds = useSelector((state: RootState) => statusDeviceIds.filter(id =>
+    state.devices.deviceStatusMetadata[id]?.lastError && state.devices.deviceStatuses[id]
+  ), shallowEqual);
   const candidatesById = useMemo(() => new Map(candidateDevices.map((device) => [device.deviceId, device])), [candidateDevices]);
 
   // Nothing to show if no pin-eligible devices exist
@@ -79,30 +83,40 @@ export const EnvironmentStatusBar: React.FC = () => {
     const field = statusFields.find((f) => f.key === fieldKey);
     if (!field) return undefined;
     const status = statusMap[deviceId];
-    const raw = status?.[field.key];
-    if (raw === undefined || raw === null) return undefined;
+    const raw = normalizeStatusValue(status?.[field.key]);
+    if (raw === undefined) return undefined;
     const formatted = field.formatter ? field.formatter(raw, status) : raw;
+    if (fieldKey === "power" && typeof formatted === "boolean") return t(formatted ? "On" : "Off");
     return formatted === undefined || formatted === null ? undefined : t(String(formatted));
   };
 
   const getPlugReading = (deviceId: string) => {
-    // JP reports a switch state as power, and US omits power altogether.
+    const watts = getFormattedValue(deviceId, "weight");
+    if (watts) return watts;
     const power = getFormattedValue(deviceId, "power");
-    if (typeof statusMap[deviceId]?.power === "number" && power) return power;
-    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage") ?? power;
+    if (power && (typeof statusMap[deviceId]?.power === "number" || power.endsWith(" W"))) return power;
+    const raw = statusMap[deviceId]?.power;
+    const hasPowerState = power && (typeof raw === "boolean" || (typeof raw === "string" && /^(on|off)$/i.test(raw.trim())));
+    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage")
+      ?? (hasPowerState ? power : getFormattedValue(deviceId, "switchStatus") ?? power);
   };
 
-  const hasClimateReadings = (deviceType?: string) =>
-    getStatusFieldsForDevice(deviceType).some((field) => ["temperature", "humidity", "CO2"].includes(field.key));
-
-  const getDeviceSummary = (deviceId: string, deviceType: string | undefined): string => {
-    if (!hasClimateReadings(deviceType)) {
-      return getPlugReading(deviceId) ?? "—";
-    }
-    const temp = getFormattedValue(deviceId, "temperature");
-    const hum = getFormattedValue(deviceId, "humidity");
+  const getReading = (deviceId: string, deviceType?: string): Reading | undefined => {
+    const climate = getStatusFieldsForDevice(deviceType).some(field => field.key === "temperature");
+    if (!climate) return getPlugReading(deviceId);
+    const temp = getFormattedValue(deviceId, "temperature") ?? "—";
+    const hum = getFormattedValue(deviceId, "humidity") ?? "—";
     const co2 = getFormattedValue(deviceId, "CO2");
-    return [temp ?? "—", hum ?? "—", ...(co2 ? [co2] : [])].join(" / ");
+    if (temp === "—" && hum === "—" && !co2) return undefined;
+    return { temp, hum, co2 };
+  };
+
+  const getDeviceSummary = (deviceId: string, deviceType?: string) => {
+    const reading = getReading(deviceId, deviceType);
+    if (!reading) return "—";
+    const prefix = failedIds.includes(deviceId) ? `${t("Last reading")}: ` : "";
+    return prefix + (typeof reading === "string" ? reading :
+      [reading.temp, reading.hum, reading.co2].filter(Boolean).join(" / "));
   };
 
   const handleOpen = (e: React.MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget);
@@ -120,10 +134,8 @@ export const EnvironmentStatusBar: React.FC = () => {
     handleClose();
   };
 
-  const renderDeviceReadings = (deviceId: string, deviceType: string | undefined) => {
-    if (!hasClimateReadings(deviceType)) {
-      const reading = getPlugReading(deviceId);
-      if (!reading) return null;
+  const renderDeviceReadings = (reading: Reading) => {
+    if (typeof reading === "string") {
       return (
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.3 }}>
           <BoltIcon sx={{ fontSize: 18, color: "warning.main" }} />
@@ -133,28 +145,21 @@ export const EnvironmentStatusBar: React.FC = () => {
         </Box>
       );
     }
-    const temp = getFormattedValue(deviceId, "temperature");
-    const hum = getFormattedValue(deviceId, "humidity");
-    const co2 = getFormattedValue(deviceId, "CO2");
-    if (!temp && !hum && !co2) return null;
+    const { temp, hum, co2 } = reading;
     return (
       <>
-        {temp && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.3 }}>
-            <ThermostatIcon sx={{ fontSize: 18, color: "warning.main" }} />
-            <Typography variant="body2" fontWeight="bold" noWrap>
-              {temp}
-            </Typography>
-          </Box>
-        )}
-        {hum && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.3, ml: 1 }}>
-            <WaterDropIcon sx={{ fontSize: 18, color: "info.main" }} />
-            <Typography variant="body2" fontWeight="bold" noWrap>
-              {hum}
-            </Typography>
-          </Box>
-        )}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.3 }}>
+          <ThermostatIcon sx={{ fontSize: 18, color: "warning.main" }} />
+          <Typography variant="body2" fontWeight="bold" noWrap>
+            {temp}
+          </Typography>
+        </Box>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.3, ml: 1 }}>
+          <WaterDropIcon sx={{ fontSize: 18, color: "info.main" }} />
+          <Typography variant="body2" fontWeight="bold" noWrap>
+            {hum}
+          </Typography>
+        </Box>
         {co2 && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.3, ml: 1 }}>
             <Co2Icon sx={{ fontSize: 20, color: "success.main" }} />
@@ -167,32 +172,18 @@ export const EnvironmentStatusBar: React.FC = () => {
     );
   };
 
-  const pinnedDeviceReadings = pinnedDevices.reduce<
-    Array<{ device: (typeof pinnedDevices)[number]; readings: React.ReactNode }>
-  >((items, device) => {
-    const readings = renderDeviceReadings(device.deviceId, device.deviceType);
-    if (readings !== null) {
-      items.push({ device, readings });
-    }
-    return items;
-  }, []);
-  const visibleDeviceReadings = pinnedDeviceReadings.slice(0, maxVisible);
+  // Reserve each pin's position even when a later device responds first.
   const visibleDevices = pinnedDevices.slice(0, maxVisible);
-  const hiddenReadableCount = Math.max(0, pinnedDeviceReadings.length - visibleDeviceReadings.length);
-
-  const ariaDevices =
-    visibleDeviceReadings.length > 0
-      ? visibleDeviceReadings.map(({ device }) => device)
-      : visibleDevices;
+  const hiddenCount = pinnedDevices.length - visibleDevices.length;
 
   const ariaLabel =
-    ariaDevices.length > 0
+    visibleDevices.length > 0
       ? [
-          ...ariaDevices.map((device) => {
+          ...visibleDevices.map((device) => {
             const deviceName = device.deviceName || t("Unnamed Device");
             return `${deviceName}: ${getDeviceSummary(device.deviceId, device.deviceType)}`;
           }),
-          ...(hiddenReadableCount > 0 ? [`+${hiddenReadableCount}`] : []),
+          ...(hiddenCount > 0 ? [`+${hiddenCount}`] : []),
         ].join(", ")
       : t("Select sensor");
 
@@ -201,7 +192,8 @@ export const EnvironmentStatusBar: React.FC = () => {
       <ButtonBase
         onClick={handleOpen}
         aria-label={ariaLabel}
-        aria-haspopup="listbox"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchorEl)}
         sx={{
           display: "flex",
           alignItems: "center",
@@ -214,47 +206,40 @@ export const EnvironmentStatusBar: React.FC = () => {
           "&:hover": { bgcolor: "action.hover" },
         }}
       >
-        {visibleDeviceReadings.length > 0 ? (
+        {visibleDevices.length > 0 ? (
           <Box
             sx={{
               display: "flex",
               alignItems: "center",
-              gap: 1,
-              flexWrap: "nowrap",
-              overflow: "hidden",
+              rowGap: 1,
+              columnGap: 3,
+              flexWrap: "wrap",
+              justifyContent: "center",
             }}
           >
-            {visibleDeviceReadings.map(({ device, readings }, idx) => (
-              <Fragment key={device.deviceId}>
-                {idx > 0 && (
-                  <Divider
-                    orientation="vertical"
-                    flexItem
-                    sx={{ mx: 0.25, my: 0.5, borderColor: "divider" }}
-                  />
-                )}
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0 }}>
-                  {readings}
+            {visibleDevices.map((device) => {
+              const reading = getReading(device.deviceId, device.deviceType);
+              return (
+                <Box
+                  key={device.deviceId}
+                  title={device.deviceName || t("Unnamed Device")}
+                  sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}
+                >
+                  {reading && failedIds.includes(device.deviceId) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>{t("Last reading")}</Typography>
+                  )}
+                  {reading ? renderDeviceReadings(reading) : <Typography variant="body2" color="text.secondary">—</Typography>}
                 </Box>
-              </Fragment>
-            ))}
-            {hiddenReadableCount > 0 && (
-              <Typography variant="caption" color="text.secondary" noWrap>
-                +{hiddenReadableCount}
-              </Typography>
-            )}
+              );
+            })}
           </Box>
         ) : (
-          <>
-            <Typography variant="body2" color="text.secondary" noWrap>
-              {pinnedDevices.length > 0 ? "—" : t("Select sensor")}
-            </Typography>
-            {hiddenReadableCount > 0 && (
-              <Typography variant="caption" color="text.secondary" noWrap>
-                +{hiddenReadableCount}
-              </Typography>
-            )}
-          </>
+          <Typography variant="body2" color="text.secondary" noWrap>{t("Select sensor")}</Typography>
+        )}
+        {hiddenCount > 0 && (
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ flexShrink: 0 }}>
+            +{hiddenCount}
+          </Typography>
         )}
         <ArrowDropDownIcon sx={{ fontSize: 18, color: "text.secondary" }} />
       </ButtonBase>
@@ -271,7 +256,9 @@ export const EnvironmentStatusBar: React.FC = () => {
           const isSelected = pinnedIds.includes(device.deviceId);
           const preview = getDeviceSummary(device.deviceId, device.deviceType);
           return (
-            <MenuItem key={device.deviceId} onClick={() => handleToggle(device.deviceId)}>
+            <MenuItem key={device.deviceId} onClick={() => handleToggle(device.deviceId)}
+              role="menuitemcheckbox" aria-checked={isSelected}
+              sx={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
               <ListItemIcon>
                 {isSelected ? <CheckIcon fontSize="small" /> : null}
               </ListItemIcon>

@@ -31,6 +31,27 @@ const status = (deviceId: string, temperature: number): DeviceStatusResponseBody
 const setDevices = (deviceList: AnyDevice[]) => sessionChanged({ deviceList, infraredRemoteList: [] });
 
 describe("device status state", () => {
+  it("discards cached and in-flight status when cloud access is disabled", () => {
+    let state = deviceReducer(undefined, setDevices([device("a")]));
+    state = deviceReducer(state, fetchDeviceStatus.pending("cached", "a"));
+    state = deviceReducer(state, fetchDeviceStatus.fulfilled(
+      { deviceId: "a", status: status("a", 23), sessionGeneration: 1 }, "cached", "a"
+    ));
+    state = deviceReducer(state, fetchDeviceStatus.pending("late", "a"));
+    for (const enabled of [false, true]) {
+      state = deviceReducer(state, fetchDevices.pending("list", undefined));
+      state = deviceReducer(state, fetchDevices.fulfilled(
+        { devices: [{ ...device("a"), enableCloudService: enabled }], sessionGeneration: 1 }, "list", undefined
+      ));
+      expect(state.deviceStatuses.a).toBeUndefined();
+      expect(state.deviceStatusMetadata.a).toBeUndefined();
+    }
+    state = deviceReducer(state, fetchDeviceStatus.fulfilled(
+      { deviceId: "a", status: status("a", 25), sessionGeneration: 1 }, "late", "a"
+    ));
+    expect(state.deviceStatuses.a).toBeUndefined();
+  });
+
   it("keeps status, loading and errors attached to the correct device", () => {
     let state = deviceReducer(undefined, setDevices([device("a"), device("b")]));
     state = deviceReducer(state, fetchDeviceStatus.pending("b-request", "b"));
@@ -125,10 +146,10 @@ describe("device status state", () => {
   it("applies only the poll generation that still owns each device request", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, pollAllDeviceStatuses.pending("poll-1", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "poll-1", deviceId: "a" }));
+    state = deviceReducer(state, beginPolledStatusRequest({ pollId: "poll-1", requestId: "poll-1:1", deviceId: "a" }));
     state = deviceReducer(state, fetchDeviceStatus.pending("manual", "a"));
     state = deviceReducer(state, completePolledStatusRequest({
-      requestId: "poll-1",
+      pollId: "poll-1", requestId: "poll-1:1",
       sessionGeneration: 1,
       result: { deviceId: "a", status: status("a", 15) },
     }));
@@ -141,9 +162,9 @@ describe("device status state", () => {
   it("does not mark a successful manual request as skipped when a limited poll closes", () => {
     let state = deviceReducer(undefined, setDevices([device("a"), device("b")]));
     state = deviceReducer(state, pollAllDeviceStatuses.pending("batch", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "batch", deviceId: "a" }));
+    state = deviceReducer(state, beginPolledStatusRequest({ pollId: "batch", requestId: "batch:1", deviceId: "a" }));
     state = deviceReducer(state, completePolledStatusRequest({
-      requestId: "batch", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+      pollId: "batch", requestId: "batch:1", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
     }));
     state = deviceReducer(state, fetchDeviceStatus.pending("manual", "b"));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
@@ -157,9 +178,9 @@ describe("device status state", () => {
   it("backs off after a rate limit response and resets the delay after a healthy poll", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, pollAllDeviceStatuses.pending("limited", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "limited", deviceId: "a" }));
+    state = deviceReducer(state, beginPolledStatusRequest({ pollId: "limited", requestId: "limited:1", deviceId: "a" }));
     state = deviceReducer(state, completePolledStatusRequest({
-      requestId: "limited",
+      pollId: "limited", requestId: "limited:1",
       sessionGeneration: 1,
       result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
     }));
@@ -168,9 +189,9 @@ describe("device status state", () => {
     expect(state.pollingRetryAt).toBeGreaterThan(Date.now());
 
     state = deviceReducer(state, pollAllDeviceStatuses.pending("healthy", undefined));
-    state = deviceReducer(state, beginPolledStatusRequest({ requestId: "healthy", deviceId: "a" }));
+    state = deviceReducer(state, beginPolledStatusRequest({ pollId: "healthy", requestId: "healthy:1", deviceId: "a" }));
     state = deviceReducer(state, completePolledStatusRequest({
-      requestId: "healthy",
+      pollId: "healthy", requestId: "healthy:1",
       sessionGeneration: 1,
       result: { deviceId: "a", status: status("a", 20) },
     }));
@@ -191,17 +212,40 @@ describe("device status state", () => {
       store,
       polling: store.dispatch(pollAllDeviceStatuses()),
       requests: () => getStatus.mock.calls.map(([id]) => id),
+      replies,
       reply(id: string, temperature = 20) {
         replies.get(id)!({ success: true, data: { statusCode: 100, body: status(id, temperature) } });
       },
-      refresh(next: string[]) {
+      refresh(next: string[], disabled?: string) {
         store.dispatch(fetchDevices.pending("refresh", undefined));
         store.dispatch(fetchDevices.fulfilled({
-          devices: next.map(id => device(id)), sessionGeneration: store.getState().devices.sessionGeneration,
+          devices: next.map(id => ({ ...device(id), enableCloudService: id !== disabled })),
+          sessionGeneration: store.getState().devices.sessionGeneration,
         }, "refresh", undefined));
       },
     };
   }
+
+  it.each([200, 500, 429])("rejects stale device data after cloud reactivation (HTTP %i)", async code => {
+    const { store, polling, refresh, requests, reply, replies } = startPoll(["a", "b"]);
+    const staleReply = replies.get("a")!;
+    refresh(["a", "b"], "a");
+    refresh(["a", "b"]);
+    reply("b");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests()).toEqual(["a", "b", "a"]);
+    staleReply(code === 200
+      ? { success: true, data: { statusCode: 100, body: status("a", 12) } }
+      : { success: false, status: code, error: "Stale failure" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(store.getState().devices.deviceStatuses.a).toBeUndefined();
+    expect(store.getState().devices.statusRequestIds.a).toBeDefined();
+    reply("a", 26);
+    await polling;
+    expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(26);
+    expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBeNull();
+    expect(store.getState().devices.pollRateLimitAttempts).toBe(code === 429 ? 1 : 0);
+  });
 
   it("polls only the added device when a list refresh overlaps an existing request", async () => {
     const { store, polling, refresh, reply, requests } = startPoll(["a"]);

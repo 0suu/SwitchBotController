@@ -50,21 +50,75 @@ async function check() {
   );
   await window.loadURL(origin);
   const bulb = `document.querySelector('button[aria-label="Demo · Color Bulb"]')?.closest(".MuiCard-root")`;
-  await waitFor(`${bulb}?.innerText.toLowerCase().includes("power: on")`);
+  await waitFor(`!!${bulb}?.querySelector('[role="img"][aria-label="Power: On"]')`);
+  // Check both the row alignment and the percentage inside the battery body.
+  const alignedIndicators = `(() => {
+    const centers = [...document.querySelectorAll('.MuiCard-root [role="img"].power')].map(badge => {
+      const rect = badge.getBoundingClientRect();
+      return rect.top + rect.height / 2 - badge.closest('.MuiCard-root').getBoundingClientRect().top;
+    });
+    const batteries = [...document.querySelectorAll('.MuiCard-root [role="img"].battery')];
+    return centers.length > 1 && Math.max(...centers) - Math.min(...centers) < 1 &&
+      batteries.length > 0 && batteries.every(badge => {
+        const body = badge.getBoundingClientRect();
+        const text = badge.firstElementChild.getBoundingClientRect();
+        return text.left >= body.left && text.right <= body.right &&
+          Math.abs(text.left + text.width / 2 - body.left - body.width / 2) < 0.5 &&
+          Math.abs(text.top + text.height / 2 - body.top - body.height / 2) < 0.5;
+      });
+  })()`;
+  await waitFor(alignedIndicators);
+  await waitFor(`(() => {
+    const label = [...document.querySelectorAll(".MuiChip-label")].find(
+      el => el.textContent === "Main Light Color Temperature: 4000K"
+    );
+    return label && label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight;
+  })()`);
   assert.equal(await web.executeJavaScript('typeof window.require'), "undefined");
   assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=search]").length'), 0);
-  await web.executeJavaScript(`Array.from(${bulb}.querySelectorAll("button")).find(b => b.textContent === "Off").click()`);
-  await waitFor(`${bulb}?.innerText.toLowerCase().includes("power: off")`);
+  const bulbButton = label => `Array.from(${bulb}.querySelectorAll("button")).find(b => b.textContent === ${JSON.stringify(label)})`;
+  await web.executeJavaScript(`${bulbButton("Off")}.click()`);
+  await waitFor(`!!${bulb}?.querySelector('[role="img"][aria-label="Power: Off"]')`);
   window.setContentSize(390, 800);
   await waitFor("window.innerWidth <= 390");
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
+  await waitFor(alignedIndicators);
+  await click("Reorder");
+  await waitFor(`(() => {
+    const card = ${bulb};
+    const handle = card?.closest('[draggable="true"]')?.querySelector('button[aria-label="Reorder"]');
+    const power = card?.querySelector('[aria-label="Power: Off"]');
+    if (!handle || !power) return false;
+    const a = handle.getBoundingClientRect();
+    const b = power.getBoundingClientRect();
+    return b.right <= a.left || b.top >= a.bottom;
+  })()`);
+  await waitFor(`${bulbButton("On")}?.offsetHeight > 0`);
+  await web.executeJavaScript(`${bulbButton("On")}.click()`);
+  await waitFor(`!!${bulb}?.querySelector('[role="img"][aria-label="Power: On"]')`);
+  await click("Done");
   await click("Settings");
   await waitFor('document.body.innerText.includes("Polling Interval")');
   assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=password]").length'), 0);
   await web.executeJavaScript('window.electronStore.set("language", "ja")');
+  await web.executeJavaScript('window.electronStore.set("pinnedEnvironmentDeviceIds", ["mock-meterCo2", "mock-plugMiniJp"])');
   await window.loadURL(origin);
   await waitFor('document.documentElement.lang === "ja" && document.body.innerText.includes("ポーリング間隔")');
+  await waitFor(`(() => {
+    const pin = document.querySelector("header button[aria-haspopup=menu]");
+    if (!pin?.textContent.includes("600 ppm") || !pin.textContent.includes("+1")) return false;
+    const bounds = pin.getBoundingClientRect();
+    return [...pin.querySelectorAll(".MuiTypography-root")].every(value => {
+      const rect = value.getBoundingClientRect();
+      return value.scrollWidth <= value.clientWidth && rect.left >= bounds.left && rect.right <= bounds.right;
+    });
+  })()`);
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
+  await click("デバイス");
+  await waitFor(alignedIndicators);
+  await waitFor(`[...document.querySelectorAll(".MuiChip-label")].every(
+    label => label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight
+  )`);
   assert.deepEqual(external, []);
   console.log("Web bundle passed device list, light control, settings, localization, and network isolation");
   clearTimeout(timeout);
