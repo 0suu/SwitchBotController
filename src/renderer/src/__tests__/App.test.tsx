@@ -164,7 +164,7 @@ it("allows incomplete credentials to be cleared but never retries them", async (
 });
 
 it("drops the active session and leaves clear enabled after a partial credential cleanup", async () => {
-  const clearError = "Could not clear credentials from every settings file. Retry the clear action.";
+  const clearError = "Credential removal incomplete";
   bridge.credentialStatus = jest.fn().mockResolvedValue("incomplete");
   bridge.clearCredentials.mockResolvedValueOnce({ success: false, error: clearError });
   try {
@@ -174,7 +174,7 @@ it("drops the active session and leaves clear enabled after a partial credential
     expect(clear).toBeEnabled();
 
     await act(async () => { fireEvent.click(clear); });
-    expect(screen.getByText(clearError)).toBeInTheDocument();
+    expect(screen.getByText(/Some credentials could not be removed/)).toBeInTheDocument();
     expect(clear).toBeEnabled();
     expect(bridge.getDevices).not.toHaveBeenCalled();
 

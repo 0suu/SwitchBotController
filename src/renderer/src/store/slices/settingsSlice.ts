@@ -127,7 +127,7 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     if (operation === "clear" && !isMockMode) {
       const result = await window.switchBotBridge.clearCredentials();
       if (!result.success) {
-        throw new Error(result.error || "Could not clear credentials from every settings file. Retry the clear action.");
+        throw new Error(result.error || "Credential removal incomplete");
       }
       dispatch(sessionChanged(null));
       dispatch(finished({ message: "Credentials cleared" }));

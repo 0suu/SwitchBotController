@@ -82,7 +82,7 @@ const en: Dictionary = {
     "Copy the Open Token from the SwitchBot mobile app and paste it here.",
   "Copy the Secret Key from the SwitchBot mobile app. Keep this value private.":
     "Copy the Secret Key from the SwitchBot mobile app. Keep this value private.",
-  "Could not clear credentials from every settings file. Retry the clear action.": "Could not clear credentials from every settings file. Retry the clear action.",
+  "Credential removal incomplete": "Some credentials could not be removed. Check the current and 1.1.0 settings files and their permissions, then retry before restarting.",
   "Validate and Save": "Validate and Save",
   "Clear Stored Credentials": "Clear Stored Credentials",
   "Token and Secret cannot be empty.": "Token and Secret cannot be empty.",
@@ -392,7 +392,7 @@ const ja: Dictionary = {
   "Retry": "再試行",
   "Open settings": "設定を開く",
   "Saved credentials cannot be used. Enter both values or clear them in Settings.": "保存済みの認証情報では接続できません。設定で両方の値を入力するか、保存済みの認証情報を削除してください。",
-  "Could not clear credentials from every settings file. Retry the clear action.": "すべての設定ファイルから認証情報を消去できませんでした。消去をもう一度実行してください。",
+  "Credential removal incomplete": "認証情報が一部残っています。現行版と1.1.0の設定ファイルが破損していないか、書き込み権限があるか確認し、再起動前にもう一度消去してください。",
   "Confirmation setting could not be loaded. Commands will require confirmation.": "設定の読み込みに失敗しました。操作の前に確認を求めます。",
   "Confirmation setting could not be saved. The previous setting is still active.": "設定を保存できませんでした。前回の設定を維持します。",
   "Showing the last successful status because the latest update failed.": "状態の更新に失敗したため、前回取得した値を表示しています。",

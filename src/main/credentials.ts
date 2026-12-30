@@ -67,6 +67,7 @@ export function createCredentialStore(
 ) {
   let generation = 0;
   let cached: Credentials | undefined;
+  let clearFailed = false;
 
   async function persist(value: Credentials | null, request: number) {
     let encrypted: string | undefined;
@@ -82,10 +83,12 @@ export function createCredentialStore(
     delete next.protectedCredentials;
     if (encrypted) next.protectedCredentials = encrypted;
     store.store = next;
+    clearFailed = false;
     cached = value ?? undefined;
   }
 
   async function read(): Promise<Credentials | undefined> {
+    if (clearFailed) throw new Error("Credential removal incomplete");
     if (cached) return cached;
     const request = generation;
     const config = store.store;
@@ -145,6 +148,11 @@ export function createCredentialStore(
       try {
         await persist(null, request);
       } catch {
+        // A renderer reload must not reconnect using the pair the user just removed.
+        if (request === generation) {
+          cached = undefined;
+          clearFailed = true;
+        }
         failed = true;
       }
       // Old v1.1 settings are only touched after the user explicitly clears credentials.

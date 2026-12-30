@@ -205,18 +205,26 @@ it("attempts legacy cleanup even after current credential cleanup succeeds, and 
 });
 
 it("attempts legacy cleanup even when current credential cleanup fails", async () => {
-  let clearLegacy = false;
+  let readOnly = true;
+  let current: { protectedCredentials?: string } = { protectedCredentials: Buffer.from(JSON.stringify(candidate)).toString("base64") };
   const disk = {
-    get store() { return { protectedCredentials: Buffer.from(JSON.stringify(candidate)).toString("base64") }; },
-    set store(_value: { apiToken?: string; apiSecret?: string; protectedCredentials?: string }) {
-      throw new Error("current settings are read only");
+    get store() { return current; },
+    set store(value) {
+      if (readOnly) throw new Error("current settings are read only");
+      current = value;
     },
   };
-  const legacy = { has: () => true, clear: () => { clearLegacy = true; } };
+  const legacy = { has: () => false, clear: jest.fn() };
   const vault = createCredentialStore(disk, protect, legacy);
+  expect(await vault.read()).toEqual(candidate);
   await expect(vault.clear()).rejects.toThrow("Cannot clear all saved credentials");
-  expect(clearLegacy).toBe(true);
+  expect(legacy.clear).toHaveBeenCalled();
   expect(vault.has()).toBe(true);
+  expect(await vault.status()).toBe("incomplete");
+  await expect(vault.read()).rejects.toThrow("Credential removal incomplete");
+  readOnly = false;
+  await vault.clear();
+  expect(await vault.status()).toBe("none");
 });
 
 it("treats an unreadable legacy settings file as present so it can be replaced or cleared", async () => {

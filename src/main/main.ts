@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
 import path from "path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -110,10 +110,14 @@ function openSettings() {
     console.error("[Main] Failed to migrate config:", error);
   }
 
-  const current = new Store<AppSettings>({
-    schema,
-    name: "switchbot-controller-config", // Name of the config file (without extension)
-  });
+  let current: Store<AppSettings>;
+  try {
+    current = new Store<AppSettings>({ schema, name: "switchbot-controller-config" });
+  } catch {
+    dialog.showErrorBox("SwitchBot Controller",
+      `Cannot open the settings file. Check its contents and permissions before restarting.\n${newConfigPath}`);
+    process.exit(1);
+  }
   // Only inspect this exact legacy file. Do not open it as a writable Store during migration.
   const legacyCredentials = {
     has() {
@@ -267,7 +271,7 @@ function registerDesktopHandlers(
       await credentials.clear();
       return { success: true };
     } catch {
-      return { success: false, error: "Could not clear credentials from every settings file. Retry the clear action." };
+      return { success: false, error: "Credential removal incomplete" };
     }
   });
   async function cloud(url: string, body?: unknown) {
