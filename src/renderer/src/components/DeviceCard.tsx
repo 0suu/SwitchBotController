@@ -92,7 +92,7 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
     const statusMetadata = useSelector((state: RootState) => isInfraredRemote ? undefined : state.devices.deviceStatusMetadata[device.deviceId]);
     const deviceStatus = isInfraredRemote ? undefined : providedStatus ?? status;
 
-    const { header, climate, readings } = getCardStatus(def, deviceStatus, t);
+    const { header, climate, readings } = getCardStatus(def, deviceStatus, t, device.deviceType);
 
     return (
         <Card

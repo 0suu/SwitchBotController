@@ -9,7 +9,7 @@ import Lock from "@mui/icons-material/LockOutlined";
 import LockOpen from "@mui/icons-material/LockOpenOutlined";
 import ThermostatIcon from "@mui/icons-material/Thermostat";
 import WaterDropIcon from "@mui/icons-material/WaterDrop";
-import { type DeviceDefinition, normalizeStatusValue } from "../deviceDefinitions";
+import { type DeviceDefinition, mergeCameraImageFields, normalizeStatusValue } from "../deviceDefinitions";
 
 const Value = styled("span")(({ theme }) => {
   const dark = theme.palette.mode === "dark";
@@ -76,17 +76,19 @@ export function getCardStatus(
   definition: DeviceDefinition | undefined,
   status: Record<string, unknown> | undefined,
   t: (key: string) => string,
+  deviceType?: string,
 ) {
   const header: ReactNode[] = [];
   const climate: ReactNode[] = [];
   const readings: ReactNode[] = [];
   let hasPower = false;
+  if (status) status = mergeCameraImageFields(definition, status);
 
   for (const field of definition?.statusFields ?? []) {
     const { key } = field;
     if (field.detailOnly) continue;
     const raw = normalizeStatusValue(status?.[key]);
-    const formatted = field.formatter ? field.formatter(raw, status) : raw;
+    const formatted = field.formatter ? field.formatter(raw, status, deviceType) : raw;
     if (formatted == null || formatted === "") continue;
     const name = t(field.label ?? key);
     if (key === "power" || key === "switchStatus") {
