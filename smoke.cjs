@@ -23,8 +23,14 @@ const timeout = setTimeout(() => { console.error("Electron smoke test timed out"
 const config = path.join(profile, "switchbot-controller-config.json");
 const original = JSON.stringify({ pinnedEnvironmentDeviceId: "old", apiToken: "sample", apiSecret: "sample" });
 let cloudCalls = 0;
+let networkRequests = 0;
 if (demo) {
   fs.writeFileSync(config, original);
+  const updater = require("electron-updater").autoUpdater;
+  const listeners = updater.listenerCount("checking-for-update");
+  app.once("browser-window-created", () => {
+    assert.equal(updater.listenerCount("checking-for-update"), listeners);
+  });
   require("./dist_electron/src/main/cloud.js").requestCloud = async () => {
     cloudCalls++;
     return { success: false };
@@ -33,7 +39,10 @@ if (demo) {
 
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] },
-    (_request, callback) => callback({ cancel: true }));
+    (_request, callback) => {
+      networkRequests++;
+      callback({ cancel: true });
+    });
 });
 
 app.once("browser-window-created", (_event, win) => {
@@ -62,6 +71,7 @@ app.once("browser-window-created", (_event, win) => {
         assert.deepEqual(results, [true, true, true, true, true, true]);
         assert.equal(await web.executeJavaScript("typeof window.autoUpdater"), "undefined");
         assert.equal(cloudCalls, 0);
+        assert.equal(networkRequests, 0);
         assert.equal(fs.readFileSync(config, "utf8"), original);
         console.log("Packaged demo isolation smoke test passed");
         return app.exit(0);

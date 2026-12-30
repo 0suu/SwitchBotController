@@ -65,6 +65,8 @@ jobs:
         run: |
           npm run build:vite
           npm run test:desktop -- --demo
+          npx --no-install electron-builder --dir --publish never
+          node -e "const a = require('node:fs').globSync('release/**/app.asar')[0]; require('@electron/asar').statFile(a, 'dist_renderer/demo.flag')"
         env:
           VITE_APP_MODE: mock
 
