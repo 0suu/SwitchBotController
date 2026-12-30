@@ -85,6 +85,7 @@ export const EnvironmentStatusBar: React.FC = () => {
     const status = statusMap[deviceId];
     const raw = normalizeStatusValue(status?.[field.key]);
     if (raw === undefined) return undefined;
+    if (fieldKey === "power" && typeof raw === "boolean") return t(raw ? "On" : "Off");
     const formatted = field.formatter ? field.formatter(raw, status) : raw;
     return formatted === undefined || formatted === null ? undefined : t(String(formatted));
   };
@@ -94,8 +95,10 @@ export const EnvironmentStatusBar: React.FC = () => {
     if (watts) return watts;
     const power = getFormattedValue(deviceId, "power");
     if (power && (typeof statusMap[deviceId]?.power === "number" || power.endsWith(" W"))) return power;
-    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage") ?? power
-      ?? getFormattedValue(deviceId, "switchStatus");
+    const raw = statusMap[deviceId]?.power;
+    const hasPowerState = typeof raw === "boolean" || (typeof raw === "string" && /^(on|off)$/i.test(raw.trim()));
+    return getFormattedValue(deviceId, "electricCurrent") ?? getFormattedValue(deviceId, "voltage")
+      ?? (hasPowerState ? power : getFormattedValue(deviceId, "switchStatus") ?? power);
   };
 
   const getReading = (deviceId: string, deviceType?: string): Reading | undefined => {
@@ -225,7 +228,7 @@ export const EnvironmentStatusBar: React.FC = () => {
                   {reading && failedIds.includes(device.deviceId) && (
                     <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>{t("Last reading")}</Typography>
                   )}
-                  {reading ? renderDeviceReadings(reading) : "—"}
+                  {reading ? renderDeviceReadings(reading) : <Typography variant="body2" color="text.secondary">—</Typography>}
                 </Box>
               );
             })}

@@ -61,6 +61,15 @@ it("keeps controls and their draft on the same device throughout a reorder", asy
   fireEvent.mouseUp(on);
   fireEvent.click(on, { detail: 1 });
   expect(send).not.toHaveBeenCalled();
+  fireEvent.mouseDown(on, { clientX: 8 });
+  fireEvent.mouseUp(on, { clientX: 30 });
+  fireEvent.click(on, { detail: 1 });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.mouseDown(on, { clientX: 10 });
+  fireEvent.mouseUp(on, { clientX: 12 });
+  await act(async () => { fireEvent.click(on, { detail: 1 }); });
+  expect(send.mock.calls).toEqual([["0", "turnOn", "default", "command"]]);
+  send.mockClear();
   const target = screen.getByText("Room 1");
   color.select();
   fireEvent.dragStart(color, { dataTransfer: {} });

@@ -190,6 +190,13 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
     return next;
   };
 
+  const trackButtonDrag = (event: React.MouseEvent) => {
+    const start = press.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
+      start.moved = true;
+    }
+  };
+
   const handleDragStart = (id: string) => (event: React.DragEvent<HTMLDivElement>) => {
     // A selected text drag starts on the input and bubbles up to the card.
     if (event.target !== event.currentTarget) return;
@@ -323,16 +330,15 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
         <Box
           sx={gridSx}
           onMouseDownCapture={event => {
-            press.current = isReorderMode && (event.target as Element).closest("button")
+            press.current = isReorderMode && event.currentTarget.contains(event.target as Node)
+              && (event.target as Element).closest("button")
               ? { x: event.clientX, y: event.clientY, moved: false } : null;
           }}
           onMouseMoveCapture={event => {
             // Chromium may issue a click without a native drag when a press returns to the button.
-            const start = press.current;
-            if (start && event.buttons === 1 && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
-              start.moved = true;
-            }
+            if (event.buttons === 1) trackButtonDrag(event);
           }}
+          onMouseUpCapture={trackButtonDrag}
           onMouseLeave={() => {
             if (press.current) press.current.moved = true;
           }}

@@ -30,6 +30,8 @@ it.each([
   ["Plug Mini", { switchStatus: 0 }, "オフ"],
   ["Plug Mini", { switchStatus: 1 }, "オン"],
   ["Plug Mini", {}, "—"],
+  ["Plug Mini", { power: false }, "オフ"],
+  ["Plug Mini", { power: "unknown", switchStatus: 1 }, "オン"],
   ["Meter", { temperature: 23.5 }, "23.5°C / —"],
   ["Meter", { humidity: 45 }, "— / 45%"],
   ["MeterPro(CO2)", { temperature: 0, humidity: 0, CO2: 0 }, "0.0°C / 0% / 0 ppm"],
