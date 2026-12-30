@@ -57,8 +57,21 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:desktop
+      - run: npm run test:desktop -- --packaged
       - run: npm run build:web
       - run: npm run test:web
       - name: Verify unpacked application
-        run: npx --no-install electron-builder --dir --publish never
+        shell: bash
+        run: |
+          npx --no-install electron-builder --dir --publish never
+          node -e "const a = require('node:fs').globSync('release/**/app.asar')[0]; require('node:assert/strict').equal(require('@electron/asar').extractFile(a, 'dist_renderer/app-mode').toString(), 'desktop')"
+      - name: Verify desktop demo isolation
+        shell: bash
+        run: |
+          npm run build:vite
+          npm run test:desktop -- --demo
+          npx --no-install electron-builder --dir --publish never
+          node -e "const a = require('node:fs').globSync('release/**/app.asar')[0]; require('node:assert/strict').equal(require('@electron/asar').extractFile(a, 'dist_renderer/app-mode').toString(), 'mock')"
+        env:
+          VITE_APP_MODE: mock
 

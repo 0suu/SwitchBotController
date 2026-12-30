@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, autoUpdater as nativeUpdater, shell, screen } from "electron";
 import path from "path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -76,36 +76,76 @@ const schema = {
   },
 };
 
-// Migrate config from v1.1.0 ("app/switchbot-client-config.json") to v1.2.0.
-// In v1.1.0 package.json name was "app", so userData was "%APPDATA%/app/".
-// Now name is "switchbot-controller", so userData is "%APPDATA%/switchbot-controller/".
-const newUserDataPath = app.getPath("userData");
-const oldUserDataPath = path.join(path.dirname(newUserDataPath), "app");
-const oldConfigPath = path.join(oldUserDataPath, "switchbot-client-config.json");
-const newConfigPath = path.join(newUserDataPath, "switchbot-controller-config.json");
-if (fs.existsSync(oldConfigPath) && !fs.existsSync(newConfigPath)) {
+const rendererDir = path.join(app.getAppPath(), "dist_renderer");
+const useDevServer = !app.isPackaged && process.env.NODE_ENV === "development";
+function isDemoRenderer() {
+  const file = useDevServer ? path.join(app.getAppPath(), "build", "dev-app-mode") : path.join(rendererDir, "app-mode");
   try {
-    fs.mkdirSync(newUserDataPath, { recursive: true });
-    fs.copyFileSync(oldConfigPath, newConfigPath);
-    console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
-  } catch (error) {
-    console.error("[Main] Failed to migrate config:", error);
+    let mode = fs.readFileSync(file, "utf8");
+    if (useDevServer) {
+      const dev = JSON.parse(mode);
+      if (!Number.isSafeInteger(dev.pid) || dev.pid <= 0) throw new Error("Invalid Vite process");
+      // Signal 0 only checks that the Vite process which wrote this marker is still running.
+      process.kill(dev.pid, 0);
+      mode = dev.mode;
+    }
+    if (mode === "mock") return true;
+    if (mode === "desktop" && (!useDevServer || process.env.VITE_APP_MODE !== "mock")) return false;
+  } catch {
+    // Do not fall back to a real profile if the renderer bundle is incomplete.
+  }
+  dialog.showErrorBox("SwitchBot Controller", "Cannot determine the app mode. Rebuild or reinstall the app.");
+  process.exit(1);
+}
+
+const demo = isDemoRenderer();
+
+// Separate Chromium storage and the single-instance lock as well as app preferences.
+if (demo) {
+  const profile = path.join(app.getPath("userData"), "demo");
+  try {
+    fs.mkdirSync(profile, { recursive: true });
+    app.setPath("userData", profile);
+    app.setPath("sessionData", profile);
+  } catch {
+    dialog.showErrorBox("SwitchBot Controller", "Cannot open the demo profile. Check the app data folder permissions.");
+    process.exit(1);
   }
 }
 
-const store = new Store<AppSettings>({
-  schema,
-  name: "switchbot-controller-config", // Name of the config file (without extension)
-});
+function openSettings() {
+  // Migrate config from v1.1.0 ("app/switchbot-client-config.json") to v1.2.0.
+  // In v1.1.0 package.json name was "app", so userData was "%APPDATA%/app/".
+  // Now name is "switchbot-controller", so userData is "%APPDATA%/switchbot-controller/".
+  const newUserDataPath = app.getPath("userData");
+  const oldUserDataPath = path.join(path.dirname(newUserDataPath), "app");
+  const oldConfigPath = path.join(oldUserDataPath, "switchbot-client-config.json");
+  const newConfigPath = path.join(newUserDataPath, "switchbot-controller-config.json");
+  if (fs.existsSync(oldConfigPath) && !fs.existsSync(newConfigPath)) {
+    try {
+      fs.mkdirSync(newUserDataPath, { recursive: true });
+      fs.copyFileSync(oldConfigPath, newConfigPath);
+      console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
+    } catch (error) {
+      console.error("[Main] Failed to migrate config:", error);
+    }
+  }
 
+  return new Store<AppSettings>({
+    schema,
+    name: "switchbot-controller-config", // Name of the config file (without extension)
+  });
+}
+
+const store = demo ? undefined : openSettings();
 
 function createWindow(): BrowserWindow {
-  const savedBounds = store.get("windowBounds") as AppSettings["windowBounds"];
+  const savedBounds = store?.get("windowBounds") as AppSettings["windowBounds"];
 
   const mainWindow = new BrowserWindow({
     ...restoreBounds(savedBounds, screen.getAllDisplays().map(display => display.workArea)),
     webPreferences: {
-      preload: path.join(__dirname, "../preload/preload.js"),
+      preload: demo ? undefined : path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -119,7 +159,7 @@ function createWindow(): BrowserWindow {
     if (mainWindow.isDestroyed() || mainWindow.isMinimized() ||
         mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
     try {
-      store.set("windowBounds", mainWindow.getBounds());
+      store?.set("windowBounds", mainWindow.getBounds());
     } catch {
       console.error("Failed to save window position");
     }
@@ -133,12 +173,12 @@ function createWindow(): BrowserWindow {
   mainWindow.on("close", saveBounds);
   mainWindow.on("closed", () => clearTimeout(saveTimeout));
 
-  if (process.env.NODE_ENV === "development") {
+  if (useDevServer) {
     mainWindow.loadURL("http://localhost:5173"); // Vite dev server URL
     mainWindow.webContents.openDevTools();
   } else {
     // Use an absolute path for production
-    const rendererPath = path.join(app.getAppPath(), "dist_renderer", "index.html");
+    const rendererPath = path.join(rendererDir, "index.html");
     console.log("[Main] Loading renderer from:", rendererPath);
     mainWindow.loadFile(rendererPath);
   }
@@ -156,7 +196,7 @@ if (app.isPackaged && !app.requestSingleInstanceLock()) {
     win?.focus();
   });
   app.whenReady().then(async () => {
-    await setupAutoUpdater();
+    if (!demo) await setupAutoUpdater();
     createWindow();
     app.on("activate", () => {
       if (!BrowserWindow.getAllWindows().length) createWindow();
@@ -168,82 +208,86 @@ app.on("window-all-closed", function () {
   if (process.platform !== "darwin") app.quit();
 });
 
-const credentials = createCredentialStore(store, {
-  available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
-    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
-  encrypt: value => safeStorage.encryptStringAsync(value),
-  decrypt: value => safeStorage.decryptStringAsync(value),
-});
+if (store) registerDesktopHandlers(store);
 
-// Only expose preferences. The renderer never reads saved credentials.
-const preferenceKeys = new Set([
-  "pollingIntervalSeconds", "theme", "language", "deviceOrder", "sceneOrder", "lastView",
-  "nightLightSceneAssignments", "confirmOnOffPressActions", "deviceControlDrafts",
-  "pinnedEnvironmentDeviceIds", "pinnedEnvironmentDeviceId", "logRetentionDays",
-]);
-function assertPreference(key: string) {
-  if (!preferenceKeys.has(key.split(".")[0])) throw new Error("Unknown preference");
-}
-ipcMain.handle("electron-store-get", (_event, key: string) => {
-  assertPreference(key);
-  return store.get(key);
-});
-ipcMain.handle("electron-store-get-all", () =>
-  Object.fromEntries(Object.entries(store.store).filter(([key]) => preferenceKeys.has(key)))
-);
-ipcMain.handle("electron-store-set", (_event, key: string, value) => {
-  assertPreference(key);
-  try {
-    store.set(key, value);
-    return { success: true };
-  } catch {
-    return { success: false, error: "Failed to save settings" };
-  }
-});
-ipcMain.handle("electron-store-delete", (_event, key: string) => {
-  assertPreference(key);
-  try {
-    store.delete(key);
-    return { success: true };
-  } catch {
-    return { success: false, error: "Failed to delete settings" };
-  }
-});
+function registerDesktopHandlers(store: Store<AppSettings>) {
+  const credentials = createCredentialStore(store, {
+    available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
+      (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+    encrypt: value => safeStorage.encryptStringAsync(value),
+    decrypt: value => safeStorage.decryptStringAsync(value),
+  });
 
-ipcMain.handle("credentials-present", () => credentials.has());
-ipcMain.handle("credentials-validate", async (_event, candidate: Credentials) => {
-  try {
-    return await credentials.validate(candidate, pair => requestCloud(pair, "/devices"));
-  } catch {
-    return { success: false, error: "Cannot save protected credentials" };
+  // Only expose preferences. The renderer never reads saved credentials.
+  const preferenceKeys = new Set([
+    "pollingIntervalSeconds", "theme", "language", "deviceOrder", "sceneOrder", "lastView",
+    "nightLightSceneAssignments", "confirmOnOffPressActions", "deviceControlDrafts",
+    "pinnedEnvironmentDeviceIds", "pinnedEnvironmentDeviceId", "logRetentionDays",
+  ]);
+  function assertPreference(key: string) {
+    if (!preferenceKeys.has(key.split(".")[0])) throw new Error("Unknown preference");
   }
-});
-ipcMain.handle("credentials-clear", async () => {
-  try {
-    await credentials.clear();
-    return { success: true };
-  } catch {
-    return { success: false, error: "Cannot clear saved credentials" };
+  ipcMain.handle("electron-store-get", (_event, key: string) => {
+    assertPreference(key);
+    return store.get(key);
+  });
+  ipcMain.handle("electron-store-get-all", () =>
+    Object.fromEntries(Object.entries(store.store).filter(([key]) => preferenceKeys.has(key)))
+  );
+  ipcMain.handle("electron-store-set", (_event, key: string, value) => {
+    assertPreference(key);
+    try {
+      store.set(key, value);
+      return { success: true };
+    } catch {
+      return { success: false, error: "Failed to save settings" };
+    }
+  });
+  ipcMain.handle("electron-store-delete", (_event, key: string) => {
+    assertPreference(key);
+    try {
+      store.delete(key);
+      return { success: true };
+    } catch {
+      return { success: false, error: "Failed to delete settings" };
+    }
+  });
+
+  ipcMain.handle("credentials-present", () => credentials.has());
+  ipcMain.handle("credentials-validate", async (_event, candidate: Credentials) => {
+    try {
+      return await credentials.validate(candidate, pair => requestCloud(pair, "/devices"));
+    } catch {
+      return { success: false, error: "Cannot save protected credentials" };
+    }
+  });
+  ipcMain.handle("credentials-clear", async () => {
+    try {
+      await credentials.clear();
+      return { success: true };
+    } catch {
+      return { success: false, error: "Cannot clear saved credentials" };
+    }
+  });
+  async function cloud(url: string, body?: unknown) {
+    try {
+      return requestCloud(await credentials.read(), url, body);
+    } catch {
+      return { success: false, error: "Cannot access protected credentials" };
+    }
   }
-});
-async function cloud(url: string, body?: unknown) {
-  try {
-    return requestCloud(await credentials.read(), url, body);
-  } catch {
-    return { success: false, error: "Cannot access protected credentials" };
-  }
+  ipcMain.handle("switchbot-api-get-devices", () => cloud("/devices"));
+  ipcMain.handle("switchbot-api-get-device-status", (_event, id) =>
+    cloud(`/devices/${encodeURIComponent(id)}/status`)
+  );
+  ipcMain.handle("switchbot-api-send-command", (_event, id, command, parameter = "default", commandType = "command") =>
+    cloud(`/devices/${encodeURIComponent(id)}/commands`, { command, parameter, commandType })
+  );
+  ipcMain.handle("switchbot-api-get-scenes", () => cloud("/scenes"));
+  ipcMain.handle("switchbot-api-execute-scene", (_event, id) =>
+    cloud(`/scenes/${encodeURIComponent(id)}/execute`, {})
+  );
 }
-ipcMain.handle("switchbot-api-get-devices", () => cloud("/devices"));
-ipcMain.handle("switchbot-api-get-device-status", (_event, id) =>
-  cloud(`/devices/${encodeURIComponent(id)}/status`)
-);
-ipcMain.handle("switchbot-api-send-command", (_event, id, command, parameter = "default", commandType = "command") =>
-  cloud(`/devices/${encodeURIComponent(id)}/commands`, { command, parameter, commandType })
-);
-ipcMain.handle("switchbot-api-get-scenes", () => cloud("/scenes"));
-ipcMain.handle("switchbot-api-execute-scene", (_event, id) =>
-  cloud(`/scenes/${encodeURIComponent(id)}/execute`, {})
-);
 
 // The updater outlives renderer windows on macOS. Subscribe only once.
 async function setupAutoUpdater() {
@@ -282,16 +326,7 @@ async function setupAutoUpdater() {
       updates.error();
       return false;
     }
-    if (!updates.canCheck()) return false;
-    updates.checking();
-    try {
-      const result = await autoUpdater.checkForUpdates();
-      if (!result) updates.error();
-      return !!result;
-    } catch {
-      updates.error();
-      return false;
-    }
+    return updates.check(() => autoUpdater.checkForUpdates());
   }
   ipcMain.handle("updater-state", updates.state);
   ipcMain.handle("updater-check", check);
