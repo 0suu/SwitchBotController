@@ -5,6 +5,7 @@ import { render, screen } from "@testing-library/react";
 import { AnyDevice } from "../../../../api/types";
 import { DeviceCard } from "../DeviceCard";
 import { deviceDefinitions, getStatusFieldsForDevice } from "../../deviceDefinitions";
+import { translate } from "../../i18n";
 import devicesReducer from "../../store/slices/deviceSlice";
 
 jest.mock("../DeviceControls", () => ({
@@ -27,6 +28,14 @@ describe("DeviceCard", () => {
     return render(<Provider store={createStore()}><DeviceCard device={device} status={status} onSelect={jest.fn()} /></Provider>);
   }
 
+  function expectReadings(...labels: string[]) {
+    for (const label of labels) {
+      const chip = screen.getByText(label).closest(".MuiChip-outlined");
+      expect(chip).toHaveClass("MuiChip-sizeSmall");
+      expect(chip?.querySelector("svg")).toBeNull();
+    }
+  }
+
   it("has an icon for every visible device definition", () => {
     expect(deviceDefinitions.filter(def => !def.hide && !def.icon).map(def => def.key)).toEqual([]);
   });
@@ -46,13 +55,23 @@ describe("DeviceCard", () => {
     expect(screen.getByRole("button", { name: "Desk" })).toBeEnabled();
   });
 
+  it.each([
+    [{ power: "on", switchStatus: 1 }, "Power: On"],
+    [{ power: "on", switchStatus: 0 }, "Power: On"],
+    [{ switchStatus: 0 }, "Switch: Off"],
+    [{ power: 35, switchStatus: 1 }, "Switch: On"],
+  ] as const)("shows one switch state on a legacy Plug Mini with %j", (status, label) => {
+    renderCard("Plug Mini", status);
+    expect(screen.getAllByRole("img", { name: /^(Power|Switch):/ })).toHaveLength(1);
+    expect(screen.getByRole("img", { name: label })).toBeInTheDocument();
+    if ("power" in status && status.power === 35) expectReadings("Power: 35");
+  });
+
   it.each(["Plug Mini (EU)", "Plug Mini (IT)", "Outdoor Plug (EU)"])(
     "distinguishes zero watts from energy usage and the switch state on %s", deviceType => {
       renderCard(deviceType, { power: 0, switchStatus: 1, electricCurrent: 0, usedElectricity: 16 });
       expect(screen.getByRole("img", { name: "Switch: On" })).toBeInTheDocument();
-      expect(screen.getByRole("img", { name: "Current power: 0.0 W" })).toHaveTextContent("0.0 W");
-      expect(screen.getByText("0 mA")).toBeInTheDocument();
-      expect(screen.getByText("Used Electricity: 16")).toBeInTheDocument();
+      expectReadings("Current power: 0.0 W", "Current: 0 mA", "Used Electricity: 16");
       expect(screen.queryByLabelText("Power: Off")).toBeNull();
     }
   );
@@ -64,8 +83,8 @@ describe("DeviceCard", () => {
 
   it("keeps relay channels identifiable and independent", () => {
     renderCard("Relay Switch 2PM", { switch1Status: 0, switch2Status: 1, switch1Power: 0, switch2Power: 12.5 });
-    expect(screen.getByRole("img", { name: "Channel 1: Off" })).toHaveTextContent("1");
-    expect(screen.getByRole("img", { name: "Channel 2: On" })).toHaveTextContent("2");
+    expectReadings("Channel 1: Off", "Channel 2: On");
+    expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByText(/0.0 W/)).toBeInTheDocument();
     expect(screen.getByText(/12.5 W/)).toBeInTheDocument();
   });
@@ -73,52 +92,105 @@ describe("DeviceCard", () => {
   it("distinguishes the lock from the door and preserves unknown states", () => {
     renderCard("Smart Lock Pro", { lockState: "unlocked", doorState: "closed", battery: 14, calibrate: false });
     expect(screen.getByRole("img", { name: "unlocked" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Door: closed" })).toHaveTextContent("closed");
+    expectReadings("Door: closed", "Calibrated: false");
     expect(screen.getByText("14%")).toBeInTheDocument();
-    expect(screen.getByText(/false/)).toBeInTheDocument();
   });
 
   it("never shows an unrecognized switch state as off", () => {
     renderCard("Plug Mini (EU)", { switchStatus: 2, power: 1 });
-    expect(screen.getByText("Switch: 2")).toBeInTheDocument();
-    expect(screen.getByText("1.0 W")).toBeInTheDocument();
+    expectReadings("Switch: 2", "Current power: 1.0 W");
     expect(screen.queryByLabelText(/Off/)).toBeNull();
+  });
+
+  it.each([[1, "On"], ["0", "Off"], ["on", "On"], ["OFF", "Off"], [true, "On"], [false, "Off"]] as const)(
+    "uses the detail formatter for switch state %s", (value, expected) => {
+      renderCard("Plug Mini (EU)", { switchStatus: value });
+      expect(screen.getByRole("img", { name: `Switch: ${expected}` })).toBeInTheDocument();
+      const field = getStatusFieldsForDevice("Plug Mini (EU)").find(f => f.key === "switchStatus");
+      expect(field?.formatter?.(value)).toBe(expected);
+    }
+  );
+
+  it("keeps curtain position and movement together as labelled text", () => {
+    renderCard("Curtain3", { slidePosition: 62, moving: false, battery: 88 });
+    expectReadings("Pos: 62%", "Moving: false");
+    expect(screen.getByRole("img")).toHaveAccessibleName("Battery: 88%");
+  });
+
+  it("distinguishes fan speed, charging, connection and oscillation without icons", () => {
+    renderCard("Battery Circulator Fan 2 Pro", {
+      fanSpeed: 42, chargingStatus: "charging", onlineStatus: "online", oscillation: "on", verticalOscillation: "off",
+    });
+    expectReadings("Wind Speed: 42", "Charging status: charging", "Connection: online",
+      "Oscillation: on", "Vertical Oscillation: off");
+    expect(screen.queryByRole("img")).toBeNull();
   });
 
   it("separates the charging base and vacuum battery", () => {
     renderCard("Robot Vacuum Cleaner S10", { battery: 71, waterBaseBattery: 30, workingStatus: "docked" });
     expect(screen.getByRole("img", { name: "Battery: 71%" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Water Base Battery: 30%" })).toHaveTextContent("30%");
-    expect(screen.getByText("docked")).toBeInTheDocument();
+    expectReadings("Water Base Battery: 30%", "Status: docked");
   });
 
   it("shows every reported climate reading once, including numeric zeroes", () => {
     renderCard("MeterPro(CO2)", { temperature: 0, humidity: 0, CO2: 650, battery: 95 });
-    for (const value of ["0.0°C", "0%", "650 ppm", "95%"]) expect(screen.getByText(value)).toBeInTheDocument();
+    for (const value of ["Temp", "0.0°C", "Humidity", "0%", "95%"]) expect(screen.getByText(value)).toBeInTheDocument();
+    expectReadings("CO2: 650 ppm");
     expect(screen.getByTestId("device-controls")).toHaveAttribute("data-temperature", "0");
   });
 
-  it("shows actual color values accessibly and keeps unrecognized text readable", () => {
+  it("keeps both climate labels when only one reading arrives", () => {
+    renderCard("Meter", { temperature: 23.5 });
+    expect(screen.getByText("23.5°C")).toBeInTheDocument();
+    expect(screen.getByText("Humidity")).toBeInTheDocument();
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+
+  it.each(["", "  ", "invalid", NaN, null])("keeps missing climate values distinct from zero (%s)", value => {
+    renderCard("MeterPro(CO2)", { temperature: value, humidity: value, CO2: value });
+    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.queryByText(/ppm/)).toBeNull();
+  });
+
+  it.each([null, "", "  "])("does not convert missing humidifier values (%s) to zero", value => {
+    renderCard("Humidifier", { temperature: value, humidity: value });
+    expectReadings("Temp: —", "Humidity: —");
+  });
+
+  it.each([" 0 ", 20, 21, 100])("keeps valid battery levels in the header (%s)", battery => {
+    renderCard("Curtain3", { battery });
+    expect(screen.getByRole("img", { name: `Battery: ${Number(battery)}%` })).toBeInTheDocument();
+  });
+
+  it.each([-1, 101, " ", "invalid"])("omits an invalid battery level (%s)", battery => {
+    renderCard("Curtain3", { battery });
+    expect(screen.queryByText(/Battery:/)).toBeNull();
+    expect(screen.queryByLabelText(/Battery:/)).toBeNull();
+  });
+
+  it.each(["Curtain3", "Smart Lock", "Battery Circulator Fan"])(
+    "does not move an unavailable battery into the body for %s", type => {
+      renderCard(type, { battery: null });
+      expect(screen.queryByText(/Battery:/)).toBeNull();
+      expect(screen.queryByLabelText(/Battery:/)).toBeNull();
+    }
+  );
+
+  it("shows the actual RGB value without a hover or a color guess", () => {
     renderCard("Color Bulb", { color: "18:52:86", power: "unknown", brightness: 0 });
-    expect(screen.getByRole("img", { name: "Color: 18:52:86" })).toBeInTheDocument();
-    expect(screen.getByText("Power: unknown")).toBeInTheDocument();
-    expect(screen.getByText("Brightness: 0%")).toBeInTheDocument();
+    expectReadings("Color: 18:52:86", "Power: unknown", "Brightness: 0%");
   });
 
   it.each(["Humidifier2", "Evaporative Humidifier"])("labels the %s readings, including false values", deviceType => {
     renderCard(deviceType, { power: "on", humidity: 45, mode: 2, drying: false, childLock: false, filterElement: 85 });
-    for (const label of ["Humidity: 45%", "Mode: 2", "Drying: false", "ChildLock: false"]) {
-      expect(screen.getByText(label).closest(".MuiChip-outlined")).toBeInTheDocument();
-    }
+    expectReadings("Humidity: 45%", "Mode: 2", "Drying: false", "ChildLock: false");
     expect(screen.queryByText(/Filter/)).toBeNull();
     expect(screen.getByRole("img", { name: "Power: On" })).toBeInTheDocument();
   });
 
   it.each(["Ceiling Light", "Ceiling Light Pro"])("labels brightness and color temperature on %s", deviceType => {
     renderCard(deviceType, { power: "off", brightness: 80, colorTemperature: 6500 });
-    for (const label of ["Brightness: 80%", "ColorTemp: 6500K"]) {
-      expect(screen.getByText(label).closest(".MuiChip-outlined")).toBeInTheDocument();
-    }
+    expectReadings("Brightness: 80%", "ColorTemp: 6500K");
     expect(screen.getByRole("img", { name: "Power: Off" })).toBeInTheDocument();
   });
 
@@ -128,17 +200,18 @@ describe("DeviceCard", () => {
       colorLightPower: "off", colorLightBrightness: 20, colorLightRGB: "20:30:40",
     });
     expect(screen.getByLabelText("Power: On")).toBeInTheDocument();
-    expect(screen.getByLabelText("Main Light: On")).toBeInTheDocument();
-    expect(screen.getByLabelText("Color Light: Off")).toBeInTheDocument();
-    expect(screen.getByText("Main Light Brightness: 42%")).toBeInTheDocument();
-    expect(screen.getByText("Main Light Color Temperature: 3500 K")).toBeInTheDocument();
-    expect(screen.getByText("Color Light Brightness: 20%")).toBeInTheDocument();
+    expectReadings("Main Light: on", "Color Light: off", "Main Light Brightness: 42%",
+      "Main Light Color Temperature: 3500K", "Color Light Brightness: 20%", "Color Light RGB: 20:30:40");
   });
 
-  it.each([[0, "No leak"], [1, "Leak detected"], [2, "Leak: 2"]])(
-    "shows the water detector result as text for code %s", (status, expected) => {
+  it.each([[0, "None", "なし"], [1, "Detected", "検知"], [" 1 ", "Detected", "検知"], [" 0 ", "None", "なし"],
+    [2, "2", "2"], [" ", "—", "—"]] as const)(
+    "uses the same water detector result on cards and details for code %s", (status, expected, ja) => {
       renderCard("Water Detector", { status });
-      expect(screen.getByText(String(expected))).toBeInTheDocument();
+      expectReadings(`Leak: ${expected}`);
+      if (expected === "Detected") expect(screen.getByText("Leak: Detected").closest(".MuiChip-root")).toHaveClass("MuiChip-colorError");
+      const field = getStatusFieldsForDevice("Water Detector").find(f => f.key === "status");
+      expect(translate("ja", field?.formatter?.(status) ?? "")).toBe(ja);
     }
   );
 
@@ -152,8 +225,7 @@ describe("DeviceCard", () => {
     "shows watts and current on the %s card and keeps daily minutes for details only", deviceType => {
       renderCard(deviceType, { weight: 38.5, electricityOfDay: 55, electricCurrent: 500 });
 
-      expect(screen.getByRole("img", { name: "Current power: 38.5 W" })).toHaveTextContent("38.5 W");
-      expect(screen.getByRole("img", { name: "Current: 500 mA" })).toHaveTextContent("500 mA");
+      expectReadings("Current power: 38.5 W", "Current: 500 mA");
       expect(screen.queryByText(/Minutes Used Today|55 min/)).toBeNull();
       const minutes = getStatusFieldsForDevice(deviceType).find(field => field.key === "electricityOfDay");
       expect(minutes?.formatter?.(55)).toBe("55 min");

@@ -1,8 +1,5 @@
 import React from "react";
 import { Box, Button, Chip, Stack } from "@mui/material";
-import SwitchMode from "@mui/icons-material/ToggleOffOutlined";
-import PressMode from "@mui/icons-material/TouchAppOutlined";
-import CustomMode from "@mui/icons-material/Tune";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
 import { SectionLabel } from "./utils";
@@ -38,7 +35,6 @@ export const BotControls: React.FC<DeviceControlProps> = ({
     unknown: t("Mode Unknown"),
   };
 
-  const ModeIcon = botModeType === "switch" ? SwitchMode : botModeType === "press" ? PressMode : CustomMode;
   const botShowsOnOff = botModeType === "switch" || botModeType === "unknown";
   const botShowsPress = botModeType === "press" || botModeType === "customize" || botModeType === "unknown";
 
@@ -56,16 +52,10 @@ export const BotControls: React.FC<DeviceControlProps> = ({
     <>
       <SectionLabel label={t("Bot")} dense={dense} />
       {botModeType !== "unknown" && (
-        dense ? (
-          <Stack direction="row" spacing={0.75} alignItems="center" sx={{ pb: 2, typography: "body2", lineHeight: "24px", color: "text.secondary" }}>
-            <ModeIcon fontSize="small" color="action" />
-            <span>{botModeLabelMap[botModeType]}</span>
-          </Stack>
-        ) : (
-          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 1 }}>
-            <Chip label={`${t("Mode")}: ${botModeLabelMap[botModeType]}`} size="small" variant="outlined" />
-          </Stack>
-        )
+        <Stack direction="row" sx={dense ? { pb: 2 } : { mb: 1 }}>
+          <Chip label={`${t("Mode")}: ${botModeLabelMap[botModeType]}`} size="small" variant="outlined"
+            sx={dense ? { mt: -0.5, ml: -0.5 } : undefined} />
+        </Stack>
       )}
       {(botModeType === "press" || botModeType === "customize") ? (
         <Box sx={{ width: "100%", maxWidth: maxControlWidth }}>

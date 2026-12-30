@@ -179,24 +179,69 @@ export const officialDeviceTypes = {
   walletFinder: ["Wallet Finder Card"],
 } as const;
 
-const tempHumidityFields: DeviceStatusField[] = [
-  {
-    key: "temperature",
-    label: "Temp",
-    unit: "°C",
-    formatter: (value) => (value === undefined || value === null ? "—" : `${Number(value).toFixed(1)}°C`),
+export function normalizeStatusValue(value: unknown) {
+  return typeof value === "string" ? value.trim() || undefined : value ?? undefined;
+}
+
+function numericReading(value: unknown) {
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number) ? number : undefined;
+}
+
+const batteryField: DeviceStatusField = {
+  key: "battery", label: "Battery",
+  formatter: value => {
+    const level = numericReading(value);
+    return level != null && level >= 0 && level <= 100 ? `${level}%` : undefined;
   },
-  {
-    key: "humidity",
-    label: "Humidity",
-    unit: "%",
-    formatter: (value) => (value === undefined || value === null ? "—" : `${value}%`),
+};
+
+const temperatureField: DeviceStatusField = {
+  key: "temperature", label: "Temp", unit: "°C",
+  formatter: value => {
+    const temperature = numericReading(value);
+    return temperature == null ? "—" : `${temperature.toFixed(1)}°C`;
   },
-];
+};
+
+const humidityField: DeviceStatusField = {
+  key: "humidity", label: "Humidity", unit: "%",
+  formatter: value => {
+    const humidity = numericReading(value);
+    return humidity == null ? "—" : `${humidity}%`;
+  },
+};
+const tempHumidityFields = [temperatureField, humidityField];
+
+const withLightUnit = (unit: "%" | "K") => (value: unknown) => {
+  if (value == null) return undefined;
+  return /^\d+$/.test(String(value)) ? `${value}${unit}` : String(value);
+};
+
+const connectionField: DeviceStatusField = {
+  key: "onlineStatus", label: "Connection",
+  formatter: value => {
+    if (value == null) return undefined;
+    if (typeof value === "boolean") return value ? "online" : "offline";
+    return String(value);
+  },
+};
+const onlineField = { ...connectionField, key: "online" };
+
+function formatSwitchStatus(value: unknown) {
+  if (value == null) return undefined;
+  const code = typeof value === "string" ? value.trim().toLowerCase() : value;
+  if (code === 1 || code === "1" || code === true || code === "on") return "On";
+  if (code === 0 || code === "0" || code === false || code === "off") return "Off";
+  return code === "" ? undefined : String(value);
+}
 
 const wattageField: DeviceStatusField = {
   key: "power", label: "Current power",
-  formatter: (v) => Number.isFinite(v) ? `${v.toFixed(1)} W` : undefined,
+  formatter: value => {
+    const watts = numericReading(value);
+    return watts == null ? undefined : `${watts.toFixed(1)} W`;
+  },
 };
 
 // Plug Mini JP/US report watts as "weight". JP "power" is the switch state.
@@ -268,7 +313,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "battery", label: "Battery", formatter: v => typeof v === "number" ? `${v}%` : undefined },
+      batteryField,
       { key: "deviceMode", label: "Mode", detailOnly: true },
     ],
   },
@@ -302,7 +347,7 @@ const definitions: DeviceDefinition[] = [
       { key: "group", label: "Group", detailOnly: true },
       { key: "slidePosition", label: "Pos", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "moving", label: "Moving" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      batteryField,
     ],
   },
   {
@@ -350,7 +395,7 @@ const definitions: DeviceDefinition[] = [
       { key: "calibrate", label: "Calibrated", detailOnly: true },
       { key: "slidePosition", label: "Pos", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "moving", label: "Moving" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      batteryField,
     ],
   },
   {
@@ -367,7 +412,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "lockState", label: "Lock" },
       { key: "doorState", label: "Door" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      batteryField,
       { key: "calibrate", label: "Calibrated" },
     ],
   },
@@ -389,8 +434,8 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "lockState", label: "Lock" },
       { key: "doorState", label: "Door" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
-      { key: "onlineStatus", label: "Online" },
+      batteryField,
+      connectionField,
       { key: "calibrate", label: "Calibrated" },
     ],
   },
@@ -408,8 +453,8 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "lockState", label: "Lock" },
       { key: "doorState", label: "Door" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
-      { key: "onlineStatus", label: "Online" },
+      batteryField,
+      connectionField,
       { key: "calibrate", label: "Calibrated" },
     ],
   },
@@ -427,7 +472,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "lockState", label: "Lock" },
       { key: "doorState", label: "Door" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      batteryField,
       { key: "calibrate", label: "Calibrated" },
     ],
   },
@@ -444,7 +489,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "lockState", label: "Lock" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      batteryField,
       { key: "calibrate", label: "Calibrated" },
     ],
   },
@@ -462,8 +507,8 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "lockState", label: "Lock" },
       { key: "doorState", label: "Door" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
-      { key: "onlineStatus", label: "Online" },
+      batteryField,
+      connectionField,
       { key: "calibrate", label: "Calibrated" },
     ],
   },
@@ -486,12 +531,12 @@ const definitions: DeviceDefinition[] = [
     controlFamily: "plug",
     commands: powerCommands,
     statusFields: [
-      { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switchStatus", label: "Switch", formatter: formatSwitchStatus },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       wattageField,
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "usedElectricity", label: "Used Electricity" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -505,7 +550,7 @@ const definitions: DeviceDefinition[] = [
     controlFamily: "plug",
     commands: powerCommands,
     // Without the region, power may be a switch state or a numeric reading.
-    statusFields: [{ key: "power", label: "Power" }, { key: "switchStatus", label: "Switch" }],
+    statusFields: [{ key: "power", label: "Power" }, { key: "switchStatus", label: "Switch", formatter: formatSwitchStatus }],
   },
   {
     key: "plugMiniEu",
@@ -517,7 +562,7 @@ const definitions: DeviceDefinition[] = [
     controlFamily: "plug",
     commands: powerCommands,
     statusFields: [
-      { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switchStatus", label: "Switch", formatter: formatSwitchStatus },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       wattageField,
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
@@ -534,12 +579,12 @@ const definitions: DeviceDefinition[] = [
     controlFamily: "plug",
     commands: powerCommands,
     statusFields: [
-      { key: "switchStatus", label: "Switch", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switchStatus", label: "Switch", formatter: formatSwitchStatus },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       wattageField,
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "usedElectricity", label: "Used Electricity" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -591,7 +636,7 @@ const definitions: DeviceDefinition[] = [
       wattageField,
       { key: "usedElectricity", label: "Used Electricity" },
       { key: "electricCurrent", label: "Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
-      { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switchStatus", label: "Power", formatter: formatSwitchStatus },
     ],
   },
   {
@@ -617,7 +662,7 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
-      { key: "switchStatus", label: "Power", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switchStatus", label: "Power", formatter: formatSwitchStatus },
       { key: "voltage", label: "Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       wattageField,
       { key: "usedElectricity", label: "Used Electricity" },
@@ -654,8 +699,8 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
-      { key: "switch1Status", label: "Channel 1", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
-      { key: "switch2Status", label: "Channel 2", formatter: (v) => (v === undefined || v === null ? undefined : Number(v) === 1 ? "On" : "Off") },
+      { key: "switch1Status", label: "Channel 1", formatter: formatSwitchStatus },
+      { key: "switch2Status", label: "Channel 2", formatter: formatSwitchStatus },
       { key: "switch1Voltage", label: "Channel 1 Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       { key: "switch2Voltage", label: "Channel 2 Voltage", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} V` : undefined) },
       { key: "switch1Power", label: "Channel 1 Power", formatter: (v) => (typeof v === "number" ? `${v.toFixed(1)} W` : undefined) },
@@ -664,7 +709,7 @@ const definitions: DeviceDefinition[] = [
       { key: "switch2UsedElectricity", label: "Channel 2 Used Electricity" },
       { key: "switch1ElectricCurrent", label: "Channel 1 Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
       { key: "switch2ElectricCurrent", label: "Channel 2 Current", formatter: (v) => (typeof v === "number" ? `${v} mA` : undefined) },
-      { key: "online", label: "Online" },
+      onlineField,
       { key: "calibrate", label: "Calibrated" },
       { key: "position", label: "Position", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "isStuck", label: "Stuck" },
@@ -681,7 +726,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "doorStatus", label: "Door", formatter: v => v === 0 ? "On" : v === 1 ? "Off" : undefined },
-      { key: "online", label: "Online" },
+      onlineField,
     ],
   },
   {
@@ -712,8 +757,8 @@ const definitions: DeviceDefinition[] = [
       { key: "childLock", label: "Child Lock" },
       { key: "sound", label: "Sound", detailOnly: true },
       { key: "power", label: "Power" },
-      { key: "humidity", label: "Humidity", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
-      { key: "temperature", label: "Temp", formatter: (v) => (v === undefined ? "—" : `${Number(v).toFixed(1)}°C`) },
+      humidityField,
+      temperatureField,
       { key: "nebulizationEfficiency", label: "Output", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "lackWater", label: "Water", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Empty" : "OK") },
     ],
@@ -759,7 +804,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "filterElement", label: "Filter", detailOnly: true },
       { key: "power", label: "Power" },
-      { key: "humidity", label: "Humidity", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      humidityField,
       { key: "mode", label: "Mode" },
       { key: "drying", label: "Drying" },
       { key: "childLock", label: "ChildLock" },
@@ -830,7 +875,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "temperature", label: "Temp", formatter: (v) => (v === undefined || v === null ? undefined : `${v}°C`) },
       { key: "mode", label: "Mode", formatter: (v) => (v === undefined || v === null ? undefined : String(v)) },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
     ],
   },
   {
@@ -912,11 +957,11 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "nightStatus", label: "Nightlight" },
       { key: "verticalOscillation", label: "Vertical Oscillation", detailOnly: true },
-      { key: "chargingStatus", label: "Charging", detailOnly: true },
+      { key: "chargingStatus", label: "Charging status", detailOnly: true },
       { key: "power", label: "Power" },
       { key: "mode", label: "Mode" },
-      { key: "fanSpeed", label: "Speed" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      { key: "fanSpeed", label: "Wind Speed" },
+      batteryField,
       { key: "oscillation", label: "Osc" },
     ],
   },
@@ -938,8 +983,8 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "workingStatus", label: "Status" },
-      { key: "onlineStatus", label: "Online" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      connectionField,
+      batteryField,
     ],
   },
   {
@@ -979,8 +1024,8 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "workingStatus", label: "Status" },
       { key: "taskType", label: "Task" },
-      { key: "onlineStatus", label: "Online" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      connectionField,
+      batteryField,
     ],
   },
   {
@@ -1016,8 +1061,8 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "workingStatus", label: "Status" },
       { key: "taskType", label: "Task" },
-      { key: "onlineStatus", label: "Online" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      connectionField,
+      batteryField,
     ],
   },
   {
@@ -1068,8 +1113,8 @@ const definitions: DeviceDefinition[] = [
       { key: "waterBaseBattery", label: "Water Base Battery", formatter: v => typeof v === "number" ? `${v}%` : undefined },
       { key: "taskType", label: "Task" },
       { key: "workingStatus", label: "Status" },
-      { key: "onlineStatus", label: "Online" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      connectionField,
+      batteryField,
     ],
   },
   {
@@ -1109,8 +1154,8 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "enableCloudService", label: "Cloud service", detailOnly: true },
       { key: "workingStatus", label: "Status" },
-      { key: "onlineStatus", label: "Online" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
+      connectionField,
+      batteryField,
       { key: "taskType", label: "Task" },
     ],
   },
@@ -1133,7 +1178,7 @@ const definitions: DeviceDefinition[] = [
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "colorTemperature", label: "ColorTemp", formatter: (v) => (v === undefined ? "—" : `${v}K`) },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -1172,7 +1217,7 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
-      { key: "online", label: "Online" },
+      onlineField,
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "color", label: "Color" },
@@ -1197,7 +1242,7 @@ const definitions: DeviceDefinition[] = [
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "color", label: "Color" },
       { key: "colorTemperature", label: "ColorTemp", formatter: (v) => (v === undefined ? "—" : `${v}K`) },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -1227,7 +1272,7 @@ const definitions: DeviceDefinition[] = [
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
       { key: "color", label: "Color" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -1267,11 +1312,14 @@ const definitions: DeviceDefinition[] = [
         key: "status",
         label: "Leak",
         formatter: (value) => {
-          if (value === undefined || value === null) return "—";
-          return Number(value) === 1 ? "Leak detected" : "Dry";
+          const code = typeof value === "string" ? value.trim() : value;
+          if (code == null || code === "") return "—";
+          if (code === 1 || code === "1") return "Detected";
+          if (code === 0 || code === "0") return "None";
+          return String(value);
         },
       },
-      { key: "battery", label: "Battery", formatter: (value) => (value === undefined ? "—" : `${value}%`) },
+      batteryField,
     ],
   },
   {
@@ -1285,7 +1333,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
       ...tempHumidityFields,
     ],
   },
@@ -1299,9 +1347,12 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
       ...tempHumidityFields,
-      { key: "CO2", label: "CO2", formatter: (value) => (value === undefined || value === null ? undefined : `${value} ppm`) },
+      { key: "CO2", label: "CO2", formatter: value => {
+        const ppm = numericReading(value);
+        return ppm == null ? undefined : `${ppm} ppm`;
+      } },
     ],
   },
   {
@@ -1325,7 +1376,7 @@ const definitions: DeviceDefinition[] = [
       ...tempHumidityFields,
       { key: "lightLevel", label: "Light", formatter: (value) => (value === undefined || value === null ? undefined : `${value}`) },
       { key: "moveDetected", label: "Motion", formatter: (value) => (value === undefined || value === null ? undefined : value ? "Detected" : "Idle") },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -1338,8 +1389,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Disable Motion Detection", command: "disableMotionDetection" },
     ],
     statusFields: [
-      { key: "online", label: "Online", formatter: (v) => (v === undefined || v === null ? undefined : String(v)) },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      onlineField,
+      batteryField,
     ],
   },
   {
@@ -1356,7 +1407,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     commands: keyManagementCommands,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: v => typeof v === "number" ? `${v}%` : undefined },
+      batteryField,
     ],
   },
   {
@@ -1384,7 +1435,7 @@ const definitions: DeviceDefinition[] = [
       },
     ],
     statusFields: [
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "color", label: "Color" },
       { key: "power", label: "Power" },
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined ? "—" : `${v}%`) },
@@ -1420,8 +1471,8 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "workingStatus", label: "Status" },
-      { key: "onlineStatus", label: "Online" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      connectionField,
+      batteryField,
       { key: "waterBaseBattery", label: "Water Base Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "taskType", label: "Task" },
     ],
@@ -1445,12 +1496,12 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "power", label: "Power" },
       { key: "mode", label: "Mode" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "nightStatus", label: "Nightlight" },
       { key: "oscillation", label: "Oscillation" },
       { key: "verticalOscillation", label: "Vertical Oscillation" },
-      { key: "chargingStatus", label: "Charging" },
-      { key: "fanSpeed", label: "Speed" },
+      { key: "chargingStatus", label: "Charging status" },
+      { key: "fanSpeed", label: "Wind Speed" },
     ],
   },
   {
@@ -1467,7 +1518,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "color", label: "Color" },
     ],
@@ -1486,7 +1537,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "color", label: "Color" },
       { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
@@ -1507,7 +1558,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "color", label: "Color" },
       { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
@@ -1534,7 +1585,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "color", label: "Color" },
       { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
@@ -1555,7 +1606,7 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "color", label: "Color" },
       { key: "colorTemperature", label: "Color Temperature", formatter: (v) => (v === undefined || v === null ? undefined : `${v}K`) },
@@ -1581,12 +1632,12 @@ const definitions: DeviceDefinition[] = [
     ],
     statusFields: [
       { key: "power", label: "Power" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "mainLightPower", label: "Main Light" },
-      { key: "mainLightBrightness", label: "Main Light Brightness" },
-      { key: "mainLightColorTemp", label: "Main Light Color Temperature" },
+      { key: "mainLightBrightness", label: "Main Light Brightness", formatter: withLightUnit("%") },
+      { key: "mainLightColorTemp", label: "Main Light Color Temperature", formatter: withLightUnit("K") },
       { key: "colorLightPower", label: "Color Light" },
-      { key: "colorLightBrightness", label: "Color Light Brightness" },
+      { key: "colorLightBrightness", label: "Color Light Brightness", formatter: withLightUnit("%") },
       { key: "colorLightRGB", label: "Color Light RGB" },
     ],
   },
@@ -1600,7 +1651,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Brightness", command: COMMAND_SET_BRIGHTNESS, parameter: { type: "range", unit: "%", min: 0, max: 100, defaultValue: 80 } },
     ],
     statusFields: [
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
       { key: "brightness", label: "Brightness", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
       { key: "power", label: "Power" },
     ],
@@ -1613,7 +1664,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
       { key: "brightness", label: "Brightness" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
     ],
   },
   {
@@ -1625,7 +1676,7 @@ const definitions: DeviceDefinition[] = [
       { key: "openState", label: "Contact" },
       { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
       { key: "brightness", label: "Brightness" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
     ],
   },
   {
@@ -1636,7 +1687,7 @@ const definitions: DeviceDefinition[] = [
     statusFields: [
       { key: "detected", label: "Presence", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
       { key: "lightLevel", label: "Light" },
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
     ],
   },
   {
@@ -1652,8 +1703,8 @@ const definitions: DeviceDefinition[] = [
     matchers: [...officialDeviceTypes.universalRemote, "Universal Remote"],
     supportsStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
-      { key: "chargingStatus", label: "Charging" },
+      batteryField,
+      { key: "chargingStatus", label: "Charging status" },
     ],
   },
   {
@@ -1684,8 +1735,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Disable Motion Detection", command: "disableMotionDetection" },
     ],
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
-      { key: "online", label: "Online" },
+      batteryField,
+      onlineField,
       { key: "latestImage", label: "Latest Image" },
     ],
   },
@@ -1702,8 +1753,8 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.visionDoorbell,
     supportsStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
-      { key: "online", label: "Online" },
+      batteryField,
+      onlineField,
     ],
   },
   {
@@ -1725,7 +1776,7 @@ const definitions: DeviceDefinition[] = [
     icon: "hub",
     matchers: officialDeviceTypes.aiHub,
     supportsStatus: true,
-    statusFields: [{ key: "onlineStatus", label: "Online" }],
+    statusFields: [connectionField],
   },
   {
     key: "hub4",
@@ -1737,7 +1788,7 @@ const definitions: DeviceDefinition[] = [
       ...tempHumidityFields,
       { key: "lightLevel", label: "Light", formatter: (v) => (v === undefined || v === null ? undefined : String(v)) },
       { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -1747,7 +1798,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
       ...tempHumidityFields,
       { key: "moveDetected", label: "Motion", formatter: (v) => (v === undefined || v === null ? undefined : v ? "Detected" : "Idle") },
       { key: "brightness", label: "Brightness" },
@@ -1760,7 +1811,7 @@ const definitions: DeviceDefinition[] = [
     supportsStatus: true,
     supportsEnvironmentStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
       ...tempHumidityFields,
     ],
   },
@@ -1776,7 +1827,7 @@ const definitions: DeviceDefinition[] = [
       { label: "Upload Image", command: "uploadImage", parameter: { type: "text", required: true, parseAsJson: true, placeholder: "Image URL JSON" } },
     ],
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
       { key: "displayMode", label: "Display Mode" },
       { key: "imageUrl", label: "Image URL" },
     ],
@@ -1793,10 +1844,10 @@ const definitions: DeviceDefinition[] = [
       { label: "Upload Image", command: "uploadImage", parameter: { type: "text", required: true, parseAsJson: true, placeholder: "Image URL JSON" } },
     ],
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
+      batteryField,
       { key: "displayMode", label: "Display Mode" },
       { key: "imageUrl", label: "Image URL" },
-      { key: "onlineStatus", label: "Online" },
+      connectionField,
     ],
   },
   {
@@ -1813,8 +1864,8 @@ const definitions: DeviceDefinition[] = [
       { label: "Talk", command: "talk" },
     ],
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
-      { key: "onlineStatus", label: "Online" },
+      batteryField,
+      connectionField,
       { key: "mode", label: "Mode" },
       { key: "status", label: "Status" },
       { key: "childLock", label: "Child Lock" },
@@ -1827,8 +1878,8 @@ const definitions: DeviceDefinition[] = [
     matchers: officialDeviceTypes.aiMindClip,
     supportsStatus: true,
     statusFields: [
-      { key: "battery", label: "Battery", formatter: (v) => (v === undefined || v === null ? undefined : `${v}%`) },
-      { key: "chargingStatus", label: "Charging" },
+      batteryField,
+      { key: "chargingStatus", label: "Charging status" },
       { key: "recordingStatus", label: "Recording" },
       { key: "uploadStatus", label: "Upload" },
       { key: "hasUntransferredFiles", label: "Files Pending" },

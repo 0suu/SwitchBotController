@@ -352,6 +352,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
                         position: "absolute",
                         top: 8,
                         right: 8,
+                        zIndex: 1,
                         bgcolor: "background.paper",
                         boxShadow: 1,
                         pointerEvents: "none",

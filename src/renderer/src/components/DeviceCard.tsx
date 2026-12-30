@@ -92,7 +92,7 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
     const statusMetadata = useSelector((state: RootState) => isInfraredRemote ? undefined : state.devices.deviceStatusMetadata[device.deviceId]);
     const deviceStatus = isInfraredRemote ? undefined : providedStatus ?? status;
 
-    const { header, climate, readings, useLabels } = getCardStatus(def, deviceStatus, t);
+    const { header, climate, readings } = getCardStatus(def, deviceStatus, t);
 
     return (
         <Card
@@ -142,7 +142,7 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
                                 flexShrink: 0,
                                 borderRadius: "50%",
                                 bgcolor: "primary.light",
-                                color: "primary.contrastText",
+                                color: theme.palette.getContrastText(theme.palette.primary.light),
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
@@ -180,16 +180,12 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
                 </Box>
 
                 {climate.length > 0 && (
-                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2, mb: 2, fontSize: 22, fontWeight: 700 }}>
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2, mb: 2 }}>
                         {climate}
                     </Box>
                 )}
                 {readings.length > 0 && (
-                    <Box sx={{
-                        display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, columnGap: useLabels ? 1 : 2,
-                        fontSize: 14, fontWeight: useLabels ? 400 : 500, mb: 2, minHeight: useLabels ? 24 : 29,
-                        "@container (max-width: 280px)": { columnGap: 1, fontSize: 13 },
-                    }}>
+                    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 2 }}>
                         {readings}
                     </Box>
                 )}
