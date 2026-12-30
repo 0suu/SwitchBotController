@@ -119,16 +119,14 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
       dispatch(restored({ hasCredentials: status === "ready", incompleteCredentials: status === "incomplete" }));
       if (status !== "ready") {
         dispatch(finished(status === "incomplete"
-          ? { error: "Saved credentials cannot be used. Enter both values or clear them in Settings." }
+          ? { error: "Saved credentials cannot be used. Enter both values or clear them in Settings. If clearing fails, check the settings file contents and permissions, then retry before restarting." }
           : {}));
         return true;
       }
     }
     if (operation === "clear" && !isMockMode) {
       const result = await window.switchBotBridge.clearCredentials();
-      if (!result.success) {
-        throw new Error(result.error || "Credential removal incomplete");
-      }
+      if (!result.success) throw new Error("Credential removal incomplete");
       dispatch(sessionChanged(null));
       dispatch(finished({ message: "Credentials cleared" }));
       return true;
@@ -144,8 +142,10 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
       // A partial clear must not keep an authenticated device session active.
       dispatch(sessionChanged(null));
       dispatch(restored({ incompleteCredentials: true }));
+      dispatch(finished({ error: "Credential removal incomplete" }));
+    } else {
+      dispatch(finished({ error: error instanceof Error ? error.message : "Validation failed" }));
     }
-    dispatch(finished({ error: error instanceof Error ? error.message : "Validation failed" }));
     return false;
   }
 };

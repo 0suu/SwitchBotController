@@ -49,6 +49,20 @@ it("preserves the current account after an invalid candidate, then drops its ses
   expect(store.getState().settings.hasCredentials).toBe(false);
 });
 
+it("keeps the cleanup guidance and blocks the session after a clear IPC error", async () => {
+  const store = makeStore();
+  await store.dispatch(loadApiCredentials());
+  bridge.clearCredentials.mockRejectedValueOnce(new Error("IPC channel closed"));
+  expect(await store.dispatch(clearApiCredentials())).toBe(false);
+  expect(store.getState().devices.devices).toHaveLength(0);
+  expect(store.getState().settings).toMatchObject({
+    hasCredentials: false,
+    incompleteCredentials: true,
+    isTokenValidated: false,
+    validationMessage: "Credential removal incomplete",
+  });
+});
+
 it("admits only one validation while changing screens", async () => {
   const store = makeStore();
   bridge.validateCredentials.mockResolvedValueOnce(reply);

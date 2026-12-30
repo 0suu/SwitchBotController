@@ -149,6 +149,7 @@ it("allows incomplete credentials to be cleared but never retries them", async (
   bridge.credentialStatus = jest.fn().mockResolvedValue("incomplete");
   try {
     await start(0);
+    expect(screen.getByText(/If clearing fails, check the settings file contents and permissions, then retry before restarting/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(bridge.getDevices).not.toHaveBeenCalled();

@@ -107,7 +107,11 @@ function openSettings() {
       console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
     }
   } catch (error) {
+    // Creating an empty store here would permanently skip migration on the next startup.
     console.error("[Main] Failed to migrate config:", error);
+    dialog.showErrorBox("SwitchBot Controller",
+      `Cannot open or migrate the settings. Check their contents and permissions before restarting.\n${newConfigPath}\n${oldConfigPath}`);
+    process.exit(1);
   }
 
   let current: Store<AppSettings>;

@@ -24,6 +24,18 @@ const config = path.join(profile, "switchbot-controller-config.json");
 const legacyPath = path.join(dir, "app", "switchbot-client-config.json");
 const original = JSON.stringify({ pinnedEnvironmentDeviceId: "old", apiToken: "sample", apiSecret: "sample" });
 const legacy = process.argv.includes("--legacy");
+if (process.argv.includes("--legacy-invalid")) {
+  fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+  fs.writeFileSync(legacyPath, "{invalid");
+  require("electron").dialog.showErrorBox = (_title, message) => {
+    assert.ok(message.includes(legacyPath));
+    assert.equal(fs.existsSync(config), false);
+    assert.equal(fs.readFileSync(legacyPath, "utf8"), "{invalid");
+    console.log("Unreadable legacy settings did not create a new profile");
+    process.exit(0);
+  };
+  app.once("browser-window-created", () => app.exit(1));
+}
 if (legacy) {
   fs.mkdirSync(path.dirname(legacyPath));
   fs.writeFileSync(legacyPath, original);
@@ -90,6 +102,7 @@ app.once("browser-window-created", (_event, win) => {
         const readConfig = () => JSON.parse(fs.readFileSync(config, "utf8"));
         for (let i = 0; i < 80 && !readConfig().protectedCredentials; i++) await delay(100);
         assert.ok(readConfig().protectedCredentials);
+        assert.deepEqual(readConfig().pinnedEnvironmentDeviceIds, ["old"]);
         assert.equal(readConfig().apiToken, undefined);
         assert.equal(readConfig().apiSecret, undefined);
         assert.equal(fs.readFileSync(legacyPath, "utf8"), original);
