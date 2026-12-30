@@ -15,6 +15,7 @@ interface AppSettings {
   apiToken?: string;
   apiSecret?: string;
   protectedCredentials?: string;
+  importLegacyCredentials?: boolean;
   pollingIntervalSeconds?: number;
   theme?: "light" | "dark" | "system";
   logRetentionDays?: number;
@@ -101,9 +102,13 @@ function openSettings() {
   const readLegacyConfig = () => readLegacyCredentialConfig(() => fs.readFileSync(oldConfigPath, "utf8"));
 
   try {
-    if (!fs.statSync(newConfigPath, { throwIfNoEntry: false }) && readLegacyConfig()) {
+    const legacy = fs.statSync(newConfigPath, { throwIfNoEntry: false }) ? undefined : readLegacyConfig();
+    if (legacy) {
+      // Never duplicate v1.1 plaintext, even if the OS cannot encrypt it on this boot.
+      const { apiToken, apiSecret, ...preferences } = legacy;
+      if (hasCredentialValue(apiToken) || hasCredentialValue(apiSecret)) preferences.importLegacyCredentials = true;
       fs.mkdirSync(newUserDataPath, { recursive: true });
-      fs.copyFileSync(oldConfigPath, newConfigPath, fs.constants.COPYFILE_EXCL);
+      fs.writeFileSync(newConfigPath, JSON.stringify(preferences), { flag: "wx", mode: 0o600 });
       console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
     }
   } catch (error) {
@@ -124,6 +129,7 @@ function openSettings() {
   }
   // Only inspect this exact legacy file. Do not open it as a writable Store during migration.
   const legacyCredentials = {
+    read: readLegacyConfig,
     has() {
       const legacy = readLegacyConfig();
       return !!legacy && (hasCredentialValue(legacy.apiToken) || hasCredentialValue(legacy.apiSecret));
@@ -141,7 +147,8 @@ function openSettings() {
   return { current, legacyCredentials };
 }
 
-const settings = demo ? undefined : openSettings();
+const primary = !app.isPackaged || app.requestSingleInstanceLock();
+const settings = primary && !demo ? openSettings() : undefined;
 const store = settings?.current;
 
 function createWindow(): BrowserWindow {
@@ -191,7 +198,7 @@ function createWindow(): BrowserWindow {
   return mainWindow;
 }
 
-if (app.isPackaged && !app.requestSingleInstanceLock()) {
+if (!primary) {
   app.quit();
 } else {
   app.on("second-instance", () => {
@@ -217,7 +224,7 @@ if (settings) registerDesktopHandlers(settings.current, settings.legacyCredentia
 
 function registerDesktopHandlers(
   store: Store<AppSettings>,
-  legacyCredentials?: { has(): boolean; clear(): void },
+  legacyCredentials: ReturnType<typeof openSettings>["legacyCredentials"],
 ) {
   const credentials = createCredentialStore(store, {
     available: async () => await safeStorage.isAsyncEncryptionAvailable() &&

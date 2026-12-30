@@ -26,6 +26,7 @@ interface Config {
   apiToken?: string;
   apiSecret?: string;
   protectedCredentials?: string;
+  importLegacyCredentials?: boolean;
 }
 export type CredentialStatus = "none" | "incomplete" | "ready";
 
@@ -50,6 +51,7 @@ export function readLegacyCredentialConfig(readFile: () => string): Record<strin
 }
 
 interface LegacyCredentialStore {
+  read?(): Record<string, unknown> | undefined;
   has(): boolean;
   clear(): void;
 }
@@ -81,6 +83,7 @@ export function createCredentialStore(
     delete next.apiToken;
     delete next.apiSecret;
     delete next.protectedCredentials;
+    delete next.importLegacyCredentials;
     if (encrypted) next.protectedCredentials = encrypted;
     store.store = next;
     clearFailed = false;
@@ -108,9 +111,12 @@ export function createCredentialStore(
           cached = value;
         }
       } else cached = value;
-    } else if (hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
-      const value = parseCredentials({ token: config.apiToken, secret: config.apiSecret });
-      await persist(value, request);
+    } else {
+      const source = config.importLegacyCredentials === true ? legacy?.read?.() : config;
+      if (source && (hasCredentialValue(source.apiToken) || hasCredentialValue(source.apiSecret))) {
+        const value = parseCredentials({ token: source.apiToken, secret: source.apiSecret });
+        await persist(value, request);
+      }
     }
     return cached;
   }

@@ -27,12 +27,17 @@ const legacy = process.argv.includes("--legacy");
 if (process.argv.includes("--legacy-invalid")) {
   fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
   fs.writeFileSync(legacyPath, "{invalid");
+  let warned = false;
   require("electron").dialog.showErrorBox = (_title, message) => {
-    assert.ok(message.includes(legacyPath));
+    warned = message.includes(legacyPath);
+  };
+  const exit = process.exit;
+  process.exit = code => {
+    if (!warned || code !== 1) exit(1);
     assert.equal(fs.existsSync(config), false);
     assert.equal(fs.readFileSync(legacyPath, "utf8"), "{invalid");
     console.log("Unreadable legacy settings did not create a new profile");
-    process.exit(0);
+    exit(0);
   };
   app.once("browser-window-created", () => app.exit(1));
 }
@@ -105,6 +110,7 @@ app.once("browser-window-created", (_event, win) => {
         assert.deepEqual(readConfig().pinnedEnvironmentDeviceIds, ["old"]);
         assert.equal(readConfig().apiToken, undefined);
         assert.equal(readConfig().apiSecret, undefined);
+        assert.equal(readConfig().importLegacyCredentials, undefined);
         assert.equal(fs.readFileSync(legacyPath, "utf8"), original);
         assert.equal(await web.executeJavaScript("window.switchBotBridge.credentialStatus()"), "ready");
         assert.equal(await web.executeJavaScript("window.switchBotBridge.clearCredentials().then(r => r.success)"), true);

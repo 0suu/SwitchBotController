@@ -63,6 +63,21 @@ it("keeps the cleanup guidance and blocks the session after a clear IPC error", 
   });
 });
 
+it("leaves credential replacement and removal available when the status check rejects", async () => {
+  const store = makeStore();
+  const original = bridge.credentialStatus;
+  bridge.credentialStatus = jest.fn().mockRejectedValueOnce(new Error("IPC unavailable"));
+  try {
+    await store.dispatch(loadApiCredentials());
+    expect(store.getState().settings).toMatchObject({
+      initialized: true, hasCredentials: false, incompleteCredentials: true, validationError: true,
+    });
+    expect(bridge.getDevices).not.toHaveBeenCalled();
+  } finally {
+    bridge.credentialStatus = original;
+  }
+});
+
 it("admits only one validation while changing screens", async () => {
   const store = makeStore();
   bridge.validateCredentials.mockResolvedValueOnce(reply);

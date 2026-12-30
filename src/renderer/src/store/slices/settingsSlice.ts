@@ -114,7 +114,7 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
       dispatch(restored(await restorePreferences()));
       const bridge = window.switchBotBridge;
       const status = isMockMode ? "ready" : bridge.credentialStatus
-        ? await bridge.credentialStatus()
+        ? await bridge.credentialStatus().catch(() => "incomplete")
         : await bridge.hasCredentials() ? "ready" : "none";
       dispatch(restored({ hasCredentials: status === "ready", incompleteCredentials: status === "incomplete" }));
       if (status !== "ready") {

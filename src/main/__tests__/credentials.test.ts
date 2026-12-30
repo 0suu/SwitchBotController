@@ -29,6 +29,21 @@ it("migrates the pair atomically and reads back protected values", async () => {
   expect(disk.store).toEqual({ theme: "light" });
 });
 
+it("retries a pending v1.1 import without duplicating plaintext or reviving a cleared account", async () => {
+  const disk = { store: { importLegacyCredentials: true, theme: "light" } };
+  const old = { has: () => true, read: jest.fn(() => legacy), clear: jest.fn() };
+  const unavailable = createCredentialStore(disk, { ...protect, available: async () => false }, old);
+  expect(await unavailable.status()).toBe("incomplete");
+  expect(disk.store).toEqual({ importLegacyCredentials: true, theme: "light" });
+  const recovered = createCredentialStore(disk, protect, old);
+  expect(await recovered.status()).toBe("ready");
+  expect(disk.store).toEqual({ protectedCredentials: expect.any(String), theme: "light" });
+  expect(old.clear).not.toHaveBeenCalled();
+  await recovered.clear();
+  expect(await createCredentialStore(disk, protect, old).read()).toBeUndefined();
+  expect(old.read).toHaveBeenCalledTimes(2);
+});
+
 it("preserves the legacy config when protection is unavailable", async () => {
   const disk = { store: { ...legacy } };
   await expect(createCredentialStore(disk, { ...protect, available: async () => false }).read()).rejects.toThrow();
