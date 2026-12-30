@@ -14,21 +14,30 @@ import { type DeviceDefinition, normalizeStatusValue } from "../deviceDefinition
 const Value = styled("span")(({ theme }) => {
   const dark = theme.palette.mode === "dark";
   return {
-    display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%", overflowWrap: "anywhere",
-    fontVariantNumeric: "tabular-nums", cursor: "help", lineHeight: 1.45,
-    color: dark ? "#e2e9f4" : "#334254",
+    display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "help",
     "&:focus-visible": { outline: "2px solid", outlineColor: theme.palette.primary.main, outlineOffset: 2 },
-    "& svg": { flexShrink: 0, fontSize: 18, color: dark ? "#b7c8dd" : "#5a6b81" },
-    "&.battery": { fontSize: 13, fontWeight: 600 },
-    "&.battery svg": { color: dark ? "#6adeb4" : "#168161" },
-    "&.alert, &.alert svg": { color: dark ? "#ff9190" : "#bf363d" },
-    "&.state": {
-      justifyContent: "center", backgroundColor: dark ? "#373c44" : "#e9edf2",
-      borderRadius: "50%", width: 30, height: 30,
-      "@container (max-width: 280px)": { width: 26, height: 26 },
+    "&.power": {
+      width: 22, height: 22, color: dark ? "#a1a6af" : "#646e7b",
+      "&.on": { color: dark ? "#f3f5f7" : "#14191d" },
     },
-    "&.active": { backgroundColor: dark ? "#0c4636" : "#dcf7ed" },
-    "&.active svg": { color: dark ? "#66e7b0" : "#00805b" },
+    "&.battery": {
+      position: "relative", minWidth: 36, height: 17, paddingInline: 2, marginRight: 3, borderRadius: 4,
+      font: "700 12px/1 system-ui, sans-serif", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap",
+      backgroundColor: dark ? "#ccd2d9" : "#414e5d", color: dark ? "#171b20" : "#fff",
+      "&.low": { backgroundColor: dark ? "#ffb560" : "#ba4b0b" },
+      "& > span": { textBoxTrim: "trim-both", textBoxEdge: "cap alphabetic" },
+      // The terminal sits outside the body so it cannot shift the centered percentage.
+      "&::after": {
+        content: '""', position: "absolute", right: -3, width: 2, height: 7,
+        borderRadius: "0 2px 2px 0", backgroundColor: "inherit",
+      },
+    },
+    "&.lock": {
+      backgroundColor: dark ? "#373c44" : "#e9edf2", color: dark ? "#ff9190" : "#bf363d",
+      borderRadius: "50%", width: 30, height: 30, "& svg": { fontSize: 18 },
+      "@container (max-width: 280px)": { width: 26, height: 26 },
+      "&.locked": { backgroundColor: dark ? "#0c4636" : "#dcf7ed", color: dark ? "#66e7b0" : "#00805b" },
+    },
   };
 });
 
@@ -43,19 +52,9 @@ function indicator(key: string, label: string, content: ReactNode, className: st
 function PowerIcon({ on }: { on: boolean }) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
-      <path d={on ? "M12 2.5v9m-5.8-6a9 9 0 1 0 11.6 0"
-        : "M12 2.5v5m5.8-2a9 9 0 0 1 2.6 10.1M4.2 7.8A9 9 0 0 0 17.1 20M2 2l20 20"} />
-    </svg>
-  );
-}
-
-function BatteryIcon({ level }: { level: number }) {
-  return (
-    <svg width="24" height="18" viewBox="0 0 26 18" fill="none" aria-hidden="true">
-      <rect x="1" y="3" width="21" height="12" rx="2.8" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M25 7v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <rect x="3.2" y="5.2" width={16.6 * level / 100} height="7.6" rx="1.1" fill="currentColor" />
+      strokeWidth="2.15" strokeLinecap="round" aria-hidden="true">
+      <path d={on ? "M12 2.5v9M6.1 5.5a8.7 8.7 0 1 0 11.8 0"
+        : "M12 2.5v5m6-2a8.7 8.7 0 0 1 2.4 9.7M4.7 8A8.7 8.7 0 0 0 16 20M2.5 2.5l19 19"} />
     </svg>
   );
 }
@@ -99,7 +98,7 @@ export function getCardStatus(
         hasPower = true;
         const on = state === "on" || state === true;
         const label = `${name}: ${t(on ? "On" : "Off")}`;
-        header.push(indicator(key, label, <PowerIcon on={on} />, on ? "state active" : "state"));
+        header.push(indicator(key, label, <PowerIcon on={on} />, on ? "power on" : "power"));
         continue;
       }
     }
@@ -107,14 +106,12 @@ export function getCardStatus(
     const label = `${name}: ${text}`;
 
     if (key === "battery") {
-      const level = Number(raw);
-      header.push(indicator(key, label, <><BatteryIcon level={level} />{text}</>,
-        level <= 20 ? "battery alert" : "battery"));
+      header.push(indicator(key, label, <span>{text}</span>, Number(raw) <= 20 ? "battery low" : "battery"));
       continue;
     }
-    if (key === "lockState" && (raw === "locked" || raw === "unlocked")) {
-      const locked = raw === "locked";
-      header.push(indicator(key, text, locked ? <Lock /> : <LockOpen />, locked ? "state active" : "state alert"));
+    if (key === "lockState" && (formatted === "locked" || formatted === "unlocked")) {
+      const locked = formatted === "locked";
+      header.push(indicator(key, text, locked ? <Lock /> : <LockOpen />, locked ? "lock locked" : "lock"));
       continue;
     }
     if (definition?.supportsEnvironmentStatus && (key === "temperature" || key === "humidity")) {

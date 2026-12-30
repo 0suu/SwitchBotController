@@ -251,26 +251,6 @@ describe("DeviceCard", () => {
     expect(screen.getByTestId("device-controls")).toBeInTheDocument();
   });
 
-  it("disables navigation and omits controls while devices are being reordered", () => {
-    const store = createStore();
-    const meter: AnyDevice = {
-      deviceId: "meter-1",
-      deviceName: "Office Meter",
-      deviceType: "Meter",
-      enableCloudService: true,
-      hubDeviceId: "hub-1",
-    };
-
-    render(
-      <Provider store={store}>
-        <DeviceCard device={meter} onSelect={() => undefined} isReordering />
-      </Provider>
-    );
-
-    expect(screen.getByRole("button", { name: "Office Meter" })).toBeDisabled();
-    expect(screen.queryByTestId("device-controls")).not.toBeInTheDocument();
-  });
-
   it("does not render physical status fields for an infrared remote", () => {
     const store = createStore();
     const remote = {

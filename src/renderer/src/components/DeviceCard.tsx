@@ -132,7 +132,7 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
                             textAlign: "left",
                             borderRadius: 2,
                             p: 0.5,
-                            "@container (max-width: 280px)": { gap: 0.75, px: 0 },
+                            "@container (max-width: 280px)": { px: 0 },
                         }}
                     >
                         <Box
@@ -196,19 +196,14 @@ const DeviceCardView: React.FC<DeviceCardProps> = ({ device, status: providedSta
                     </Tooltip>
                 )}
 
-                {!isReordering && (
-                    <Box sx={{ mt: "auto" }}>
-                        <DeviceControls
-                            device={device}
-                            status={deviceStatus}
-                            dense
-                            showCustomCommands={false}
-                            showNightLightInstruction={false}
-                        />
-                    </Box>
-                )}
+                <DeviceControls
+                    device={device}
+                    status={deviceStatus}
+                    dense
+                    showCustomCommands={false}
+                    showNightLightInstruction={false}
+                />
             </CardContent>
-
         </Card>
     );
 };

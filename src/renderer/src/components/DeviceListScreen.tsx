@@ -190,14 +190,17 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   };
 
   const handleDragStart = (id: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    // A selected text drag starts on the input and bubbles up to the card.
+    if (event.target !== event.currentTarget) return;
     setDraggingId(id);
     setDragOverId(null);
     event.dataTransfer.effectAllowed = "move";
   };
 
   const handleDragOver = (overId: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    if (!draggingId) return;
     event.preventDefault();
-    if (!draggingId || draggingId === overId) return;
+    if (draggingId === overId) return;
 
     // Only track hover state, don't update the list during drag
     setDragOverId((current) => (current === overId ? current : overId));
@@ -208,13 +211,9 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   };
 
   const handleDrop = (overId: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    if (!draggingId) return;
     event.preventDefault();
-
-    if (draggingId && overId && draggingId !== overId) {
-      // Update the list only once on drop
-      setReorderList((prev) => moveIdInList(prev, draggingId, overId));
-    }
-
+    setReorderList((prev) => moveIdInList(prev, draggingId, overId));
     setDraggingId(null);
     setDragOverId(null);
   };
