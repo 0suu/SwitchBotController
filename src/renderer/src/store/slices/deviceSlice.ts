@@ -247,7 +247,9 @@ export const sendDeviceCommand = createAsyncThunk(
         else {
           // The read immediately after a command can itself be the first 429.
           void dispatch(fetchDeviceStatus(deviceId)).then(action => {
-            if (fetchDeviceStatus.rejected.match(action) && (action.payload as StatusResult)?.rateLimited) refresh();
+            if (fetchDeviceStatus.rejected.match(action) && Date.now() < (getState() as RootState).devices.pollingRetryAt) {
+              refresh();
+            }
           });
         }
       }

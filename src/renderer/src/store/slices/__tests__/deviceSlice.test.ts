@@ -321,16 +321,14 @@ describe("device status state", () => {
     }
   });
 
-  it.each(["before", "after"])("reads once after a 429 just %s a command without retrying the command", async when => {
+  it.each(["before", "during", "after"])("reads once after a 429 %s a command refresh without retrying the command", async when => {
     jest.useFakeTimers();
     const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
     const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
-    getStatus.mockReset()
-      .mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" })
-      .mockImplementation(async (id: string) => ({
-        success: true,
-        data: { statusCode: 100, body: status(id, 27) },
-      }));
+    getStatus.mockReset().mockImplementation(async (id: string) => ({
+      success: true,
+      data: { statusCode: 100, body: status(id, 27) },
+    }));
     sendCommand.mockReset().mockResolvedValue({
       success: true,
       data: { statusCode: 100, message: "OK", body: {} },
@@ -343,7 +341,18 @@ describe("device status state", () => {
         },
       });
       store.dispatch(setDevices([device("a")]));
-      if (when === "before") await store.dispatch(fetchDeviceStatus("a"));
+      if (when === "during") {
+        store.dispatch(fetchDeviceStatus.pending("older", "a"));
+        getStatus.mockImplementationOnce(async () => {
+          store.dispatch(fetchDeviceStatus.rejected(Error("limited"), "older", "a", {
+            deviceId: "a", error: API_RATE_LIMIT_ERROR, rateLimited: true, sessionGeneration: 1,
+          }));
+          return { success: false, status: 500, error: "Unavailable" };
+        });
+      } else {
+        getStatus.mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" });
+        if (when === "before") await store.dispatch(fetchDeviceStatus("a"));
+      }
       await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
       await jest.advanceTimersByTimeAsync(0);
       const retryAt = store.getState().devices.pollingRetryAt;
