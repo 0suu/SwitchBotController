@@ -12,7 +12,7 @@ export function createPreferencePersistenceMiddleware(): Middleware {
 
     const syncWarning = () => {
       const failed = [...saves.values()].filter(save => save.failed);
-      const unsaved = failed.some(save => save.saving) ? "retrying" : failed.length ? "failed" : null;
+      const unsaved = failed.some(save => !save.saving) ? "failed" : failed.length ? "retrying" : null;
       if ((api.getState() as RootState).settings.unsavedPreferences !== unsaved) {
         api.dispatch(setUnsavedPreferences(unsaved));
       }

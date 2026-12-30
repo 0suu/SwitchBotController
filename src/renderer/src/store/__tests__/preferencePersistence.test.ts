@@ -99,6 +99,8 @@ it("retries only failed keys and clears the warning after the final successful r
   ]);
   requests[3].resolve({ success: true });
   requests[4].resolve({ success: false });
+  await flushSaves();
+  expect(store.getState().settings.unsavedPreferences).toBe("failed");
   requests[5].resolve({ success: true });
   await flushSaves();
   expect(store.getState().settings.unsavedPreferences).toBe("failed");
