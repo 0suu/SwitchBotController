@@ -43,3 +43,33 @@ it("allows a new check after a failed install", () => {
   expect(updates.install(() => { throw Error("failed"); })).toBe(false);
   expect(updates.canCheck()).toBe(true);
 });
+
+it("handles a rejected automatic download without overwriting a later retry", async () => {
+  const sent = jest.fn();
+  const updates = createUpdates("automatic", sent);
+  let failDownload!: (error: Error) => void;
+  const downloadPromise = new Promise<string[]>((_, reject) => { failDownload = reject; });
+  expect(await updates.check(async () => {
+    updates.available("2");
+    return { downloadPromise };
+  })).toBe(true);
+  expect(await updates.check(async () => null)).toBe(false);
+  updates.error();
+  expect(updates.state().phase).toBe("error");
+  expect(await updates.check(async () => {
+    updates.noUpdate();
+    return { downloadPromise: null };
+  })).toBe(true);
+  failDownload(new Error("connection lost"));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(updates.state().phase).toBe("current");
+  expect(sent.mock.calls.filter(([state]) => state.phase === "error")).toHaveLength(1);
+});
+
+it("allows a retry after a check fails or returns no result", async () => {
+  const updates = createUpdates("automatic", jest.fn());
+  expect(await updates.check(async () => { throw Error("offline"); })).toBe(false);
+  expect(updates.state().phase).toBe("error");
+  expect(await updates.check(async () => null)).toBe(false);
+  expect(updates.canCheck()).toBe(true);
+});

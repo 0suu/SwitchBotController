@@ -20,4 +20,7 @@ async function start() {
   );
 }
 
-void start();
+void start().catch(error => {
+  document.getElementById("root")!.textContent = "Unable to start SwitchBot Controller.";
+  console.error(error);
+});

@@ -2,23 +2,12 @@ import { isMockMode } from "../../../appMode";
 import { createMockElectronStore } from "./mockElectronStore";
 import { mockSwitchBotBridge } from "../../../api/mockSwitchBotBridge";
 
-const exposeElectronStore = () => {
-  if (typeof window === "undefined") return;
-  if (!window.electronStore) {
-    window.electronStore = createMockElectronStore();
-  }
-};
-
-const exposeSwitchBotBridge = () => {
-  if (typeof window === "undefined") return;
-  if (!window.switchBotBridge) {
-    window.switchBotBridge = mockSwitchBotBridge;
-  }
-};
-
 export const initializeMockMode = () => {
   if (!isMockMode) return;
-  exposeElectronStore();
-  exposeSwitchBotBridge();
-  console.info("[MockMode] VITE_APP_MODE=mock - using local mock data. No network requests will be sent.");
+  // Refuse a mismatched preload even when a demo renderer is opened by an older desktop build.
+  if (window.switchBotBridge || window.electronStore) {
+    throw new Error("Demo cannot start with a desktop bridge");
+  }
+  window.electronStore = createMockElectronStore();
+  window.switchBotBridge = mockSwitchBotBridge;
 };

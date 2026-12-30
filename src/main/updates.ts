@@ -13,6 +13,20 @@ export function createUpdates(mode: UpdateMode, send: (state: UpdateState) => vo
     state: () => current,
     canCheck: () => ["idle", "error", "current", "manual"].includes(current.phase),
     checking: () => set({ phase: "checking" }),
+    async check(request: () => Promise<{ downloadPromise?: Promise<unknown> | null } | null>) {
+      if (!this.canCheck()) return false;
+      this.checking();
+      try {
+        const result = await request();
+        // electron-updater also emits "error". Let that event own the UI, including retries.
+        void result?.downloadPromise?.catch(() => {});
+        if (!result) error();
+        return !!result;
+      } catch {
+        error();
+        return false;
+      }
+    },
     available: (version: string) => set(mode === "manual"
       ? { phase: "manual", version } : { phase: "downloading", version, percent: 0 }),
     progress(percent: number) {
