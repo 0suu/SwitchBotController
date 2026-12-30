@@ -28,7 +28,7 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
   const { t } = useTranslation();
   const { definition, isInfraredRemote } = useDeviceType(device);
   const [customCommand, setCustomCommand] = useState("");
-  const [parameterInput, setParameterInput] = useState(DEFAULT_PARAMETER);
+  const [parameterInput, setParameterInput] = useState<string>();
   const [parameterError, setParameterError] = useState("");
   const [customCommandType, setCustomCommandType] = useState<CommandType>(
     COMMAND_TYPE_COMMAND
@@ -42,7 +42,7 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
   const noParameter = !isInfraredRemote && !!declared && !spec && declared.fixedParameter === undefined;
   const stationText = spec?.type === "text" && (command === "customPage" || command === "customQuote");
   // Switching from a quote to a single-line input must not send invisible line breaks.
-  const customParameter = noParameter ? DEFAULT_PARAMETER : stationText ? parameterInput : parameterInput.replace(/[\r\n]/g, "");
+  const customParameter = noParameter ? DEFAULT_PARAMETER : stationText ? parameterInput ?? "" : (parameterInput ?? DEFAULT_PARAMETER).replace(/[\r\n]/g, "");
 
   const handleSend = () => {
     // An empty page is an explicit clear request. Other commands use the API default.

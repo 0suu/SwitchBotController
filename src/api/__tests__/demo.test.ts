@@ -49,6 +49,11 @@ it("rejects self-clean values outside each model enum without changing task stat
   }
   expect((await demo.sendCommand(s30Id, "selfClean", 4)).success).toBe(true);
   expect((await status(s30Id))?.taskType).toBe("collectDust");
+  await demo.sendCommand(s30Id, "selfClean", 3);
+  expect((await status(s30Id))?.taskType).toBe("collectDust");
+  await demo.sendCommand(s30Id, "selfClean", 2);
+  await demo.sendCommand(s30Id, "selfClean", 3);
+  expect((await status(s30Id))?.taskType).toBe("standBy");
 });
 
 it("simulates WeatherStation custom quote and page commands, including empty page deletion", async () => {

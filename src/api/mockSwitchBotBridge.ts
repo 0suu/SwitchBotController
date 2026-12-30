@@ -321,6 +321,7 @@ export const mockSwitchBotBridge = {
         if (!enumAccepts(commandDefinition.parameter, parameter)) {
           return { success: false, error: "Invalid cleaning mode" };
         }
+        if (declared.key === "vacuumS30" && parameter === 3 && status.taskType !== "drying") break;
         status.taskType = ({ 1: "deepWashing", 2: "drying", 3: "standBy", 4: "collectDust" } as Record<number, string>)[parameter];
         status.workingStatus = parameter === 4 ? "InDustCollecting" : "StandBy";
         break;

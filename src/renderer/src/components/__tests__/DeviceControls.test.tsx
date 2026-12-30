@@ -207,6 +207,17 @@ describe("DeviceControls", () => {
     expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: to, parameter: DEFAULT_PARAMETER }));
   });
 
+  it.each(["customQuote", "customPage"])("does not substitute default for a blank %s on a station", async name => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "WeatherStation" })); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: name } });
+    const input = screen.getByRole("textbox", { name: "Parameter" });
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "default" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: name, parameter: "default" }));
+  });
+
   it.each(["customQuote", "customPage"])("preserves line breaks entered in %s when sending a quote", async initial => {
     await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "WeatherStation" })); });
     const command = screen.getByRole("textbox", { name: "Command name" });

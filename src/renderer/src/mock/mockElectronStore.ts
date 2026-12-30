@@ -35,8 +35,12 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
           const name = storage.key(i);
           if (!name?.startsWith(prefix)) continue;
           const key = name.slice(prefix.length);
-          const value = read(key);
-          if (value !== undefined) values[key] = value;
+          try {
+            const value = read(key);
+            if (value !== undefined) values[key] = value;
+          } catch {
+            // An unreadable preference must not hide other readable keys.
+          }
         }
       } catch {
         // Demo startup can use defaults if the browser blocks persistent storage.
