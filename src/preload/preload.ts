@@ -13,6 +13,7 @@ export interface ElectronStoreAPI {
 // Define the SwitchBot API structure
 export interface SwitchBotBridgeAPI {
   hasCredentials: () => Promise<boolean>;
+  credentialStatus?: () => Promise<import("../main/credentials").CredentialStatus>;
   validateCredentials: (pair: { token: string; secret: string }) => Promise<import("../api/responses").ApiReply>;
   clearCredentials: () => Promise<{ success: boolean; error?: string }>;
   getDevices: () => Promise<any>;
@@ -32,6 +33,7 @@ const electronStoreApi: ElectronStoreAPI = {
 // Implement the SwitchBot API bridge
 const switchBotBridgeApi: SwitchBotBridgeAPI = {
   hasCredentials: () => ipcRenderer.invoke("credentials-present"),
+  credentialStatus: () => ipcRenderer.invoke("credentials-status"),
   validateCredentials: pair => ipcRenderer.invoke("credentials-validate", pair),
   clearCredentials: () => ipcRenderer.invoke("credentials-clear"),
   getDevices: () => ipcRenderer.invoke("switchbot-api-get-devices"),

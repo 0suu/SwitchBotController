@@ -7,6 +7,7 @@ import { sessionChanged, sessionRefreshed } from "../session";
 
 export interface SettingsState {
   hasCredentials: boolean;
+  incompleteCredentials: boolean;
   unsavedPreferences: "failed" | "retrying" | null;
   isTokenValidated: boolean;
   authBusy: boolean;
@@ -21,6 +22,7 @@ export interface SettingsState {
 
 const initialState: SettingsState = {
   hasCredentials: isMockMode,
+  incompleteCredentials: false,
   unsavedPreferences: null,
   isTokenValidated: false,
   authBusy: false,
@@ -67,6 +69,7 @@ const settingsSlice = createSlice({
     builder.addCase(sessionChanged, (state, { payload }) => {
       state.isTokenValidated = !!payload;
       state.hasCredentials = !!payload;
+      state.incompleteCredentials = false;
     });
     builder.addCase(sessionRefreshed, state => {
       state.isTokenValidated = true;
@@ -119,16 +122,21 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
   try {
     if (operation === "load") {
       dispatch(restored(await restorePreferences()));
-      const present = isMockMode || await window.switchBotBridge.hasCredentials();
-      dispatch(restored({ hasCredentials: present }));
-      if (!present) {
-        dispatch(finished({}));
+      const bridge = window.switchBotBridge;
+      const status = isMockMode ? "ready" : bridge.credentialStatus
+        ? await bridge.credentialStatus().catch(() => "incomplete")
+        : await bridge.hasCredentials() ? "ready" : "none";
+      dispatch(restored({ hasCredentials: status === "ready", incompleteCredentials: status === "incomplete" }));
+      if (status !== "ready") {
+        dispatch(finished(status === "incomplete"
+          ? { error: "Saved credentials cannot be used. Enter both values or clear them in Settings. If clearing fails, check the settings file contents and permissions, then retry before restarting." }
+          : {}));
         return true;
       }
     }
     if (operation === "clear" && !isMockMode) {
       const result = await window.switchBotBridge.clearCredentials();
-      if (!result.success) throw new Error(result.error || "Cannot clear saved credentials");
+      if (!result.success) throw new Error("Credential removal incomplete");
       dispatch(sessionChanged(null));
       dispatch(finished({ message: "Credentials cleared" }));
       return true;
@@ -141,7 +149,14 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     dispatch(finished({ message: isMockMode ? "Demo mode" : "Credentials validated" }));
     return true;
   } catch (error) {
-    dispatch(finished({ error: error instanceof Error ? error.message : "Validation failed" }));
+    if (operation === "clear" && !isMockMode) {
+      // A partial clear must not keep an authenticated device session active.
+      dispatch(sessionChanged(null));
+      dispatch(restored({ incompleteCredentials: true }));
+      dispatch(finished({ error: "Credential removal incomplete" }));
+    } else {
+      dispatch(finished({ error: error instanceof Error ? error.message : "Validation failed" }));
+    }
     return false;
   }
 };

@@ -36,7 +36,7 @@ export const SettingsScreen: React.FC = () => {
   const dispatch: AppDispatch = useDispatch();
   const { t } = useTranslation();
 
-  const { authBusy: isLoading, validationError, hasCredentials } = useSelector((state: RootState) => state.settings);
+  const { authBusy: isLoading, validationError, hasCredentials, incompleteCredentials } = useSelector((state: RootState) => state.settings);
   const validationMsg = useSelector(selectValidationMessage);
   const pollingInterval = useSelector(selectPollingInterval);
   const language = useSelector(selectLanguage);
@@ -135,7 +135,7 @@ export const SettingsScreen: React.FC = () => {
                 variant="outlined"
                 color="warning"
                 onClick={handleClear}
-                disabled={isLoading || !hasCredentials}
+                disabled={isLoading || (!hasCredentials && !incompleteCredentials)}
               >
                 {t("Clear Stored Credentials")}
               </Button>

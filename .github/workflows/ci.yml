@@ -57,7 +57,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:desktop
+      - run: npm run test:desktop -- --legacy
       - run: npm run test:desktop -- --packaged
+      - run: npm run test:desktop -- --legacy-invalid
       - run: npm run build:web
       - run: npm run test:web
       - name: Verify unpacked application

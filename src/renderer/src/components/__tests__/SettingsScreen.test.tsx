@@ -66,6 +66,13 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('heading', { name: /Settings/i, level: 4 })).toBeInTheDocument();
   });
 
+  it("explains that credentials in the 1.1.0 settings file remain plain text until explicit clear", () => {
+    render(<Provider store={createTestStore()}><SettingsScreen /></Provider>);
+    expect(screen.getByText(
+      "Newly saved credentials are encrypted on this computer using your operating system. Saved values are never displayed. Credentials in the version 1.1.0 settings file remain in plain text until you clear stored credentials."
+    )).toBeInTheDocument();
+  });
+
   it("reuses polling targets during status updates and refreshes the estimate when the list changes", () => {
     const store = createTestStore();
     const meter = { deviceId: "a", deviceName: "A", deviceType: "Meter", hubDeviceId: "hub", enableCloudService: true };

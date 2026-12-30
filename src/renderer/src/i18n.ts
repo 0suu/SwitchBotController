@@ -76,13 +76,14 @@ const en: Dictionary = {
   "On the SwitchBot mobile app instructions":
     "On the SwitchBot mobile app: go to Profile → Preferences → About, tap the app version 10 times to show Developer Options, then tap Get Token to obtain your token and secret.",
   "Credentials storage note":
-    "Credentials are encrypted on this computer using your operating system. Saved values are never displayed.",
+    "Newly saved credentials are encrypted on this computer using your operating system. Saved values are never displayed. Credentials in the version 1.1.0 settings file remain in plain text until you clear stored credentials.",
   "Open Token": "Open Token",
   "Secret Key": "Secret Key",
   "Copy the Open Token from the SwitchBot mobile app and paste it here.":
     "Copy the Open Token from the SwitchBot mobile app and paste it here.",
   "Copy the Secret Key from the SwitchBot mobile app. Keep this value private.":
     "Copy the Secret Key from the SwitchBot mobile app. Keep this value private.",
+  "Credential removal incomplete": "Some credentials could not be removed. Check the current and 1.1.0 settings files and their permissions, then retry before restarting.",
   "Validate and Save": "Validate and Save",
   "Clear Stored Credentials": "Clear Stored Credentials",
   "Token and Secret cannot be empty.": "Token and Secret cannot be empty.",
@@ -348,7 +349,7 @@ const ja: Dictionary = {
   "On the SwitchBot mobile app instructions":
     "SwitchBot モバイルアプリで「プロフィール → 設定 → 概要」を開き、バージョンを 10 回タップして「開発者向けオプション」を表示し、「トークンを取得」からトークンとシークレットを取得してください。",
   "Credentials storage note":
-    "認証情報はOSの機能で暗号化してこの端末に保存します。保存済みの値は表示しません。",
+    "このバージョンで保存した認証情報はOSの機能で暗号化してこの端末に保存します。保存済みの値は表示しません。バージョン1.1.0の設定ファイルにある認証情報は、保存済み認証情報を明示的に消去するまで平文で残ります。",
   "Open Token": "Open トークン",
   "Secret Key": "シークレットキー",
   "Copy the Open Token from the SwitchBot mobile app and paste it here.":
@@ -494,6 +495,9 @@ const ja: Dictionary = {
   "Unsupported demo command": "この操作はデモでは再現できません。",
   "Validation failed": "接続の確認に失敗しました。",
   "Retry": "再試行",
+  "Open settings": "設定を開く",
+  "Saved credentials cannot be used. Enter both values or clear them in Settings. If clearing fails, check the settings file contents and permissions, then retry before restarting.": "保存済みの認証情報では接続できません。設定で両方の値を入力するか、認証情報を削除してください。削除に失敗した場合は、設定ファイルの内容とアクセス権を確認し、再起動前にもう一度削除してください。",
+  "Credential removal incomplete": "認証情報が一部残っています。現行版と1.1.0の設定ファイルが破損していないか、書き込み権限があるか確認し、再起動前にもう一度消去してください。",
   "Confirmation setting could not be loaded. Commands will require confirmation.": "設定の読み込みに失敗しました。操作の前に確認を求めます。",
   "Confirmation setting applies only to this tab.": "確認設定はこのタブでのみ有効です。",
   "Confirmation setting could not be saved. The previous setting is still active.": "設定を保存できませんでした。前回の設定を維持します。",

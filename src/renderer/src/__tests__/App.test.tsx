@@ -150,6 +150,73 @@ it.each(["success", "failure"])(
   }
 );
 
+it("allows incomplete credentials to be cleared but never retries them", async () => {
+  bridge.credentialStatus = jest.fn().mockResolvedValue("incomplete");
+  try {
+    await start(0);
+    expect(screen.getByText(/If clearing fails, check the settings file contents and permissions, then retry before restarting/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(bridge.getDevices).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(screen.queryByRole("button", { name: "Test saved connection" })).toBeNull();
+    const clear = screen.getByRole("button", { name: "Clear Stored Credentials" });
+    expect(clear).toBeEnabled();
+    await act(async () => { fireEvent.click(clear); });
+    expect(clear).toBeDisabled();
+  } finally {
+    delete bridge.credentialStatus;
+  }
+});
+
+it("drops the active session and leaves clear enabled after a partial credential cleanup", async () => {
+  const clearError = "Credential removal incomplete";
+  bridge.credentialStatus = jest.fn().mockResolvedValue("incomplete");
+  bridge.clearCredentials.mockResolvedValueOnce({ success: false, error: clearError });
+  try {
+    await start(0);
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    const clear = screen.getByRole("button", { name: "Clear Stored Credentials" });
+    expect(clear).toBeEnabled();
+
+    await act(async () => { fireEvent.click(clear); });
+    expect(screen.getByText(/Some credentials could not be removed/)).toBeInTheDocument();
+    expect(clear).toBeEnabled();
+    expect(bridge.getDevices).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(clear); });
+    expect(clear).toBeDisabled();
+  } finally {
+    delete bridge.credentialStatus;
+  }
+});
+
+it("offers Settings instead of retry after an unsuccessful first save", async () => {
+  bridge.hasCredentials.mockResolvedValueOnce(false);
+  bridge.validateCredentials.mockResolvedValueOnce({ success: false, error: "Unauthorized" });
+  await start(0);
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  for (const label of ["Open Token", "Secret Key"]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "sample" } });
+  }
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Validate and Save" })); });
+  fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+  expect(screen.getByRole("button", { name: "Open settings" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("shows progress until a saved connection retry resolves", async () => {
+  bridge.getDevices.mockRejectedValueOnce(new Error("offline"));
+  await start(0);
+  let finish!: (v: unknown) => void;
+  bridge.getDevices.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  expect(screen.queryByText(/not validated/)).toBeNull();
+  await act(async () => { finish({ success: true, data: { statusCode: 100, body: list } }); });
+  expect(screen.getByText("Room 0")).toBeInTheDocument();
+});
+
 it.each(["en", "ja"])("keeps a scene failure outside the button in %s", async language => {
   const name = "Bedroom / 寝室 ".repeat(6).trim();
   const warning = "Command outcome unknown. Check device before retrying.";

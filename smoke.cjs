@@ -22,7 +22,33 @@ if (demo || process.argv.includes("--packaged")) {
 const timeout = setTimeout(() => { console.error("Electron smoke test timed out"); app.exit(1); }, 25000);
 
 const config = path.join(profile, "switchbot-controller-config.json");
+const legacyPath = path.join(dir, "app", "switchbot-client-config.json");
 const original = JSON.stringify({ pinnedEnvironmentDeviceId: "old", apiToken: "sample", apiSecret: "sample" });
+const legacy = process.argv.includes("--legacy");
+if (process.argv.includes("--legacy-invalid")) {
+  fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+  fs.writeFileSync(legacyPath, "{invalid");
+  let warned = false;
+  require("electron").dialog.showErrorBox = (_title, message) => {
+    warned = message.includes(legacyPath);
+  };
+  const exit = process.exit;
+  process.exit = code => {
+    if (!warned || code !== 1) exit(1);
+    assert.equal(fs.existsSync(config), false);
+    assert.equal(fs.readFileSync(legacyPath, "utf8"), "{invalid");
+    console.log("Unreadable legacy settings did not create a new profile");
+    exit(0);
+  };
+  app.once("browser-window-created", () => app.exit(1));
+}
+if (legacy) {
+  fs.mkdirSync(path.dirname(legacyPath));
+  fs.writeFileSync(legacyPath, original);
+  require("./dist_electron/src/main/cloud.js").requestCloud = async () => ({
+    success: true, data: { statusCode: 100, body: { deviceList: [], infraredRemoteList: [] } },
+  });
+}
 const readFile = fs.readFileSync;
 let cloudCalls = 0;
 let networkRequests = 0;
@@ -90,6 +116,23 @@ app.once("browser-window-created", (_event, win) => {
         win.close();
         assert.equal(readFile(config, "utf8"), original);
         console.log("Packaged demo isolation smoke test passed");
+        return app.exit(0);
+      }
+      if (legacy) {
+        const readConfig = () => JSON.parse(fs.readFileSync(config, "utf8"));
+        for (let i = 0; i < 80 && !readConfig().protectedCredentials; i++) await delay(100);
+        assert.ok(readConfig().protectedCredentials);
+        assert.deepEqual(readConfig().pinnedEnvironmentDeviceIds, ["old"]);
+        assert.equal(readConfig().apiToken, undefined);
+        assert.equal(readConfig().apiSecret, undefined);
+        assert.equal(readConfig().importLegacyCredentials, undefined);
+        assert.equal(fs.readFileSync(legacyPath, "utf8"), original);
+        assert.equal(await web.executeJavaScript("window.switchBotBridge.credentialStatus()"), "ready");
+        assert.equal(await web.executeJavaScript("window.switchBotBridge.clearCredentials().then(r => r.success)"), true);
+        assert.equal(await web.executeJavaScript("window.switchBotBridge.credentialStatus()"), "none");
+        assert.equal(readConfig().protectedCredentials, undefined);
+        assert.deepEqual(JSON.parse(fs.readFileSync(legacyPath, "utf8")), { pinnedEnvironmentDeviceId: "old" });
+        console.log("Legacy settings migration and explicit credential removal passed");
         return app.exit(0);
       }
       for (let i = 0; i < 80; i++) {

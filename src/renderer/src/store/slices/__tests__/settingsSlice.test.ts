@@ -34,7 +34,7 @@ it("reuses one validation response across startup and StrictMode re-entry", asyn
   expect(prefs.set).not.toHaveBeenCalled();
 });
 
-it("does not invalidate the current account on candidate or clear failure", async () => {
+it("preserves the current account after an invalid candidate, then drops its session after a partial clear failure", async () => {
   const store = makeStore();
   await store.dispatch(loadApiCredentials());
   bridge.validateCredentials.mockResolvedValueOnce({ success: false, status: 401, error: "Unauthorized" });
@@ -42,10 +42,45 @@ it("does not invalidate the current account on candidate or clear failure", asyn
   expect(store.getState().settings).toMatchObject({ isTokenValidated: true, validationError: true });
   bridge.clearCredentials.mockResolvedValueOnce({ success: false });
   expect(await store.dispatch(clearApiCredentials())).toBe(false);
-  expect(store.getState().devices.devices).toHaveLength(1);
+  expect(store.getState().devices.devices).toHaveLength(0);
+  expect(store.getState().settings).toMatchObject({
+    hasCredentials: false,
+    incompleteCredentials: true,
+    isTokenValidated: false,
+    validationError: true,
+  });
   await store.dispatch(clearApiCredentials());
   expect(store.getState().devices.devices).toHaveLength(0);
   expect(store.getState().settings.hasCredentials).toBe(false);
+});
+
+it("keeps the cleanup guidance and blocks the session after a clear IPC error", async () => {
+  const store = makeStore();
+  await store.dispatch(loadApiCredentials());
+  bridge.clearCredentials.mockRejectedValueOnce(new Error("IPC channel closed"));
+  expect(await store.dispatch(clearApiCredentials())).toBe(false);
+  expect(store.getState().devices.devices).toHaveLength(0);
+  expect(store.getState().settings).toMatchObject({
+    hasCredentials: false,
+    incompleteCredentials: true,
+    isTokenValidated: false,
+    validationMessage: "Credential removal incomplete",
+  });
+});
+
+it("leaves credential replacement and removal available when the status check rejects", async () => {
+  const store = makeStore();
+  const original = bridge.credentialStatus;
+  bridge.credentialStatus = jest.fn().mockRejectedValueOnce(new Error("IPC unavailable"));
+  try {
+    await store.dispatch(loadApiCredentials());
+    expect(store.getState().settings).toMatchObject({
+      initialized: true, hasCredentials: false, incompleteCredentials: true, validationError: true,
+    });
+    expect(bridge.getDevices).not.toHaveBeenCalled();
+  } finally {
+    bridge.credentialStatus = original;
+  }
 });
 
 it("admits only one validation while changing screens", async () => {

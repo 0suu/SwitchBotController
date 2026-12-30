@@ -6,7 +6,7 @@ import { createUpdates, type UpdateMode } from "./updates";
 import { restoreBounds } from "./bounds";
 import fs from "fs";
 import Store from "electron-store";
-import { createCredentialStore, type Credentials } from "./credentials";
+import { createCredentialStore, hasCredentialValue, readLegacyCredentialConfig, type Credentials } from "./credentials";
 import { requestCloud } from "./cloud";
 import { autoUpdater } from "electron-updater";
 
@@ -15,6 +15,7 @@ interface AppSettings {
   apiToken?: string;
   apiSecret?: string;
   protectedCredentials?: string;
+  importLegacyCredentials?: boolean;
   pollingIntervalSeconds?: number;
   theme?: "light" | "dark" | "system";
   logRetentionDays?: number;
@@ -121,23 +122,49 @@ function openSettings() {
   const oldUserDataPath = path.join(path.dirname(newUserDataPath), "app");
   const oldConfigPath = path.join(oldUserDataPath, "switchbot-client-config.json");
   const newConfigPath = path.join(newUserDataPath, "switchbot-controller-config.json");
-  if (fs.existsSync(oldConfigPath) && !fs.existsSync(newConfigPath)) {
-    try {
-      fs.mkdirSync(newUserDataPath, { recursive: true });
-      fs.copyFileSync(oldConfigPath, newConfigPath);
-      console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
-    } catch (error) {
-      console.error("[Main] Failed to migrate config:", error);
-    }
-  }
+  const readLegacyConfig = () => readLegacyCredentialConfig(() => fs.readFileSync(oldConfigPath, "utf8"));
 
-  return new Store<AppSettings>({
-    schema,
-    name: "switchbot-controller-config", // Name of the config file (without extension)
-  });
+  let current: Store<AppSettings>;
+  try {
+    const legacy = fs.statSync(newConfigPath, { throwIfNoEntry: false }) ? undefined : readLegacyConfig();
+    let defaults: AppSettings | undefined;
+    if (legacy) {
+      // Let the store atomically initialize preferences without copying v1.1 plaintext.
+      const { apiToken, apiSecret, protectedCredentials, importLegacyCredentials, ...preferences } = legacy;
+      defaults = preferences as AppSettings;
+      if (hasCredentialValue(apiToken) || hasCredentialValue(apiSecret)) defaults.importLegacyCredentials = true;
+    }
+    current = new Store<AppSettings>({ schema, name: "switchbot-controller-config", defaults });
+  } catch (error) {
+    // Creating an empty store here would permanently skip migration on the next startup.
+    console.error("[Main] Failed to open or migrate settings:", error);
+    dialog.showErrorBox("SwitchBot Controller",
+      `Cannot open or migrate the settings. Check their contents and permissions before restarting.\n${newConfigPath}\n${oldConfigPath}`);
+    process.exit(1);
+  }
+  // Only inspect this exact legacy file. Do not open it as a writable Store during migration.
+  const legacyCredentials = {
+    read: readLegacyConfig,
+    has() {
+      const legacy = readLegacyConfig();
+      return !!legacy && (hasCredentialValue(legacy.apiToken) || hasCredentialValue(legacy.apiSecret));
+    },
+    clear() {
+      const legacyConfig = readLegacyConfig();
+      if (!legacyConfig || (!Object.hasOwn(legacyConfig, "apiToken") && !Object.hasOwn(legacyConfig, "apiSecret"))) return;
+      const legacy = new Store<AppSettings>({ name: "switchbot-client-config", cwd: oldUserDataPath });
+      const next = legacy.store;
+      delete next.apiToken;
+      delete next.apiSecret;
+      legacy.store = next;
+    },
+  };
+  return { current, legacyCredentials };
 }
 
-const store = demo ? undefined : openSettings();
+const primary = !app.isPackaged || app.requestSingleInstanceLock();
+const settings = primary && !demo ? openSettings() : undefined;
+const store = settings?.current;
 
 function createWindow(): BrowserWindow {
   const savedBounds = store?.get("windowBounds") as AppSettings["windowBounds"];
@@ -186,7 +213,7 @@ function createWindow(): BrowserWindow {
   return mainWindow;
 }
 
-if (app.isPackaged && !app.requestSingleInstanceLock()) {
+if (!primary) {
   app.quit();
 } else {
   app.on("second-instance", () => {
@@ -208,15 +235,18 @@ app.on("window-all-closed", function () {
   if (process.platform !== "darwin") app.quit();
 });
 
-if (store) registerDesktopHandlers(store);
+if (settings) registerDesktopHandlers(settings.current, settings.legacyCredentials);
 
-function registerDesktopHandlers(store: Store<AppSettings>) {
+function registerDesktopHandlers(
+  store: Store<AppSettings>,
+  legacyCredentials: ReturnType<typeof openSettings>["legacyCredentials"],
+) {
   const credentials = createCredentialStore(store, {
     available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
       (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
     encrypt: value => safeStorage.encryptStringAsync(value),
     decrypt: value => safeStorage.decryptStringAsync(value),
-  });
+  }, legacyCredentials);
 
   // Only expose preferences. The renderer never reads saved credentials.
   const preferenceKeys = new Set([
@@ -254,6 +284,7 @@ function registerDesktopHandlers(store: Store<AppSettings>) {
   });
 
   ipcMain.handle("credentials-present", () => credentials.has());
+  ipcMain.handle("credentials-status", () => credentials.status());
   ipcMain.handle("credentials-validate", async (_event, candidate: Credentials) => {
     try {
       return await credentials.validate(candidate, pair => requestCloud(pair, "/devices"));
@@ -266,7 +297,7 @@ function registerDesktopHandlers(store: Store<AppSettings>) {
       await credentials.clear();
       return { success: true };
     } catch {
-      return { success: false, error: "Cannot clear saved credentials" };
+      return { success: false, error: "Credential removal incomplete" };
     }
   });
   async function cloud(url: string, body?: unknown) {
