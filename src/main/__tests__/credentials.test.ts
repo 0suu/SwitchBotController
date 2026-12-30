@@ -300,3 +300,16 @@ it("can cancel an unfinished import when the old file has disappeared", async ()
   expect(await createCredentialStore(disk, protect, old).read()).toBeUndefined();
   expect(old.read).toHaveBeenCalledTimes(1);
 });
+
+it.each([true, false])("restores the committed account after a reload during validation (success %s)", async success => {
+  const disk = { store: { ...legacy } };
+  const vault = createCredentialStore(disk, protect);
+  const old = await vault.read();
+  let finish!: (reply: typeof validated | { success: false; error: string }) => void;
+  const saving = vault.validate(candidate, () => new Promise(resolve => { finish = resolve; }));
+  const reloaded = vault.status().then(() => vault.read());
+  await Promise.resolve();
+  finish(success ? validated : { success: false, error: "offline" });
+  await saving;
+  expect(await reloaded).toEqual(success ? candidate : old);
+});

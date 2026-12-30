@@ -123,11 +123,27 @@ export function createCredentialStore(
     return cached;
   }
 
+  async function validateAndPersist(candidate: Credentials, list: (value: Credentials) => Promise<ApiReply>): Promise<ApiReply> {
+    const request = ++generation;
+    const value = { token: candidate.token.trim(), secret: candidate.secret.trim() };
+    if (!value.token || !value.secret) return { success: false, error: "Token and Secret cannot be empty." };
+    const reply = await list(value);
+    if (generation !== request) return { success: false, error: "Request superseded" };
+    if (!reply.success || reply.data?.statusCode !== 100) return reply;
+    if (!isDeviceList(reply.data.body)) return { success: false, error: "Invalid device list" };
+    await persist(value, request, true);
+    return reply;
+  }
+
+  let validationFinished = Promise.resolve();
   async function status(): Promise<CredentialStatus> {
+    await validationFinished;
+    const request = generation;
     try {
       if (await read()) return "ready";
       return legacy?.has() ? "incomplete" : "none";
     } catch {
+      if (request !== generation) return status();
       // Unreadable settings still need an option to clear or replace credentials.
       return "incomplete";
     }
@@ -171,16 +187,11 @@ export function createCredentialStore(
       }
       if (failed) throw new Error("Cannot clear all saved credentials");
     },
-    async validate(candidate: Credentials, list: (value: Credentials) => Promise<ApiReply>): Promise<ApiReply> {
-      const request = ++generation;
-      const value = { token: candidate.token.trim(), secret: candidate.secret.trim() };
-      if (!value.token || !value.secret) return { success: false, error: "Token and Secret cannot be empty." };
-      const reply = await list(value);
-      if (generation !== request) return { success: false, error: "Request superseded" };
-      if (!reply.success || reply.data?.statusCode !== 100) return reply;
-      if (!isDeviceList(reply.data.body)) return { success: false, error: "Invalid device list" };
-      await persist(value, request, true);
-      return reply;
+    validate(candidate: Credentials, list: (value: Credentials) => Promise<ApiReply>) {
+      const result = validateAndPersist(candidate, list);
+      // A new renderer must see the account that was actually saved, even after a failed switch.
+      validationFinished = result.then(() => undefined, () => undefined);
+      return result;
     },
   };
 }
