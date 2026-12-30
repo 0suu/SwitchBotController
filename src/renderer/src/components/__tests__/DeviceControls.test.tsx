@@ -217,7 +217,18 @@ describe("DeviceControls", () => {
     ["Robot Vacuum Cleaner S1", "PowLevel", "3", 3],
     ["Smart Radiator Thermostat", "setManualModeTemperature", "21", 21],
     ["Smart Radiator Thermostat", "setMode", "0", 0],
+    ["RGBICWW Strip Light", "setColor", "#123456", "18:52:86"],
+    ["RGBICWW Strip Light", "setColor", "0:255:0", "0:255:0"],
+    ["Humidifier", "setMode", "101", "101"],
+    ["Humidifier", "setMode", "auto", "auto"],
+    ["Humidifier", "setMode", "55", 55],
+    ["Roller Shade", "setPosition", "37", 37],
+    ["Relay Switch 2PM", "setPosition", "37", 37],
+    ["Curtain", "setPosition", "25", "0,ff,25"],
+    ["Curtain", "setPosition", "0,ff,25", "0,ff,25"],
     ["Relay Switch 2PM", "setMode", "2;3", "2;3"],
+    ["Blind Tilt", "setPosition", "up;60", "up;60"],
+    ["Smart Fan", "setAllStatus", "on,2,4,120", "on,2,4,120"],
     ["Unknown device", "customAction", '{"value":1}', '{"value":1}'],
   ] as const)("uses the API parameter type for a manually entered %s command", async (deviceType, name, input, expected) => {
     await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
@@ -278,6 +289,21 @@ describe("DeviceControls", () => {
     ["Robot Vacuum Cleaner S1", "PowLevel", "3.0000000000000001"],
     ["Smart Radiator Thermostat", "setManualModeTemperature", "3"],
   ])("blocks invalid numeric inputs for %s %s (%s)", async (deviceType, command, value) => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: command } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Humidifier", "setMode", "104"],
+    ["Roller Shade", "setPosition", "101"],
+    ["Relay Switch 2PM", "setPosition", "101"],
+    ["Smart Radiator Thermostat", "setMode", "6"],
+    ["Relay Switch 2PM", "setMode", "3;1"],
+    ["Smart Fan", "setAllStatus", "on,9,9,999"],
+  ])("blocks out-of-spec custom input for %s %s (%s)", async (deviceType, command, value) => {
     await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
     fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: command } });
     fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value } });

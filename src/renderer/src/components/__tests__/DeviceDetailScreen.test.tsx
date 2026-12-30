@@ -89,6 +89,7 @@ describe("DeviceDetailScreen confirmation preference", () => {
       mount();
       await act(async () => {});
       expect(toggle()).toBeChecked();
+      expect(screen.getByText("Confirmation setting applies only to this tab.")).toBeInTheDocument();
     } finally {
       window.electronStore = previous;
     }

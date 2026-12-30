@@ -45,11 +45,19 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
   const handleSend = () => {
     // An empty page is an explicit clear request. Other commands use the API default.
     const clearPage = stationText && command === "customPage" && customParameter === "";
-    if (stationText && !clearPage && (!customParameter.trim() || (spec.validate && !spec.validate(customParameter)))) {
-      setParameterError(command === "customPage"
-        ? t("Use up to 300 bytes without line breaks. To clear the page, leave the parameter empty and confirm.")
-        : t("Enter a value before sending this command."));
-      return;
+    if (spec?.type === "text" && !clearPage) {
+      if ((spec.required || stationText) && !customParameter.trim()) {
+        setParameterError(command === "customPage"
+          ? t("Use up to 300 bytes without line breaks. To clear the page, leave the parameter empty and confirm.")
+          : t("Enter a value before sending this command."));
+        return;
+      }
+      if (spec.validate && !spec.validate(customParameter)) {
+        setParameterError(stationText && command === "customPage"
+          ? t("Use up to 300 bytes without line breaks. To clear the page, leave the parameter empty and confirm.")
+          : t(spec.helperText || "Enter a value within the allowed range."));
+        return;
+      }
     }
     let parameter: unknown = clearPage ? "" : customParameter || DEFAULT_PARAMETER;
     if (spec?.type === "text" && spec.parseAsJson) {
@@ -59,13 +67,15 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
         return;
       }
       parameter = parsed.value;
+    } else if (spec?.type === "text" && spec.mapValue) {
+      parameter = spec.mapValue(customParameter);
     } else if (spec?.type === "enum") {
       const option = optionFor(command, spec, customParameter);
-      if (!option && ["deleteImage", "setLightEffect", "selfClean"].includes(command)) {
+      if (!option) {
         setParameterError(t("Enter one of {values}.").replace("{values}", spec.options.map(option => option.value).join(" / ")));
         return;
       }
-      if (option) parameter = spec.mapValue ? spec.mapValue(option.value) : option.value;
+      parameter = spec.mapValue ? spec.mapValue(option.value) : option.value;
     } else if (spec?.type === "range" && spec.parseAsJson) {
       let parsed: unknown;
       try {
@@ -78,13 +88,20 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
         return;
       }
       parameter = parsed;
-    } else if (spec?.type === "range" && ["PowLevel", "setVolume", "setManualModeTemperature"].includes(command)) {
-      const number = Number(customParameter);
-      if (!/^\d+$/.test(customParameter.trim()) || number < spec.min || number > spec.max) {
+    } else if (spec?.type === "range") {
+      const raw = customParameter.trim();
+      const number = Number(raw);
+      const preset = spec.presets?.some(item => item.parameter(spec.defaultValue ?? spec.min) === raw);
+      const encodedCurtainPosition = command === "setPosition" && /^0,ff,(?:0|[1-9]\d?|100)$/.test(raw);
+      if (preset || (spec.mapValue && encodedCurtainPosition)) {
+        // Keep string presets and the API's legacy Curtain encoding intact.
+        parameter = raw;
+      } else if (!/^-?\d+$/.test(raw) || number < spec.min || number > spec.max) {
         setParameterError(t("Enter a value within the allowed range."));
         return;
+      } else {
+        parameter = spec.mapValue ? spec.mapValue(number) : number;
       }
-      parameter = number;
     }
     setParameterError("");
     sendCommand(command, parameter, isInfraredRemote ? customCommandType : undefined, !!sensitiveInput);

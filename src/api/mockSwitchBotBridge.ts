@@ -50,8 +50,6 @@ const sampleStatusValue = (key: string) => {
     colorTemperature: 4000,
     status: 0,
     switchStatus: 0,
-    switch1Status: 0,
-    switch2Status: 1,
     CO2: 600,
     lightLevel: 8,
     moveDetected: false,
@@ -74,6 +72,14 @@ const updateCeilingLightPower = (status: DeviceStatusResponseBody) => {
 const enumAccepts = (parameterSpec: ParameterSpec | undefined, value: unknown) =>
   parameterSpec?.type === "enum" && parameterSpec.options.some(option => option.value === value);
 
+function setRelayChannel(status: DeviceStatusResponseBody, channel: string, enabled: boolean) {
+  const prefix = "switch" + channel;
+  status[prefix + "Status"] = Number(enabled);
+  status[prefix + "Power"] = enabled ? 13.2 : 0;
+  status[prefix + "ElectricCurrent"] = enabled ? 120 : 0;
+  status[prefix + "Voltage"] = 110;
+}
+
 const buildMockDeviceAndStatus = () => {
   const entries = deviceDefinitions
     .filter((def) => !def.hide && !def.legacyOnly)
@@ -95,6 +101,11 @@ const buildMockDeviceAndStatus = () => {
         const value = sampleStatusValue(field.key);
         if (value !== undefined) status[field.key] = value;
       });
+      if (def.key === "relaySwitchDual") {
+        setRelayChannel(status, "1", false);
+        setRelayChannel(status, "2", true);
+      }
+      if ("weight" in status) status.electricCurrent = 380;
       if ("switchStatus" in status && "power" in status) {
         status.power = 0;
         status.electricCurrent = 0;
@@ -200,7 +211,7 @@ export const mockSwitchBotBridge = {
       return { success: false, error: "Unsupported demo command" };
     }
     const spec = commandDefinition.parameter;
-    if (spec?.type === "text" && spec.validateJson && !spec.validateJson(parameter)) {
+    if (spec && "validateJson" in spec && spec.validateJson && !spec.validateJson(parameter)) {
       return { success: false, error: "Invalid command parameter" };
     }
     switch (command) {
@@ -211,7 +222,7 @@ export const mockSwitchBotBridge = {
         if (declared.key === "relaySwitchDual") {
           if (!["1", "2"].includes(parameter)) return { success: false, error: "Invalid channel" };
           const field = "switch" + parameter + "Status";
-          status[field] = Number(on(!!status[field]));
+          setRelayChannel(status, parameter, on(!!status[field]));
         } else if (declared.key === "rgbicwwCeilingLight") {
           const nextOn = command === "turnOn" || (command === "toggle" && status.power !== "on");
           status.mainLightPower = nextOn ? "on" : "off";
@@ -224,7 +235,7 @@ export const mockSwitchBotBridge = {
           const enabled = on(!!status.weight);
           if ("power" in status) status.power = enabled ? "on" : "off";
           status.weight = enabled ? sampleStatusValue("weight") : 0;
-          status.electricCurrent = enabled ? sampleStatusValue("electricCurrent") : 0;
+          status.electricCurrent = enabled ? 380 : 0;
         } else if ("switchStatus" in status) {
           status.switchStatus = Number(on(!!status.switchStatus));
           if ("power" in status) status.power = status.switchStatus ? 13.2 : 0;

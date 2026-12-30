@@ -4,6 +4,7 @@ const prefix = "mock-electron-store:";
 
 export const createMockElectronStore = (): ElectronStoreAPI => {
   // Snapshot once. If browser storage is unavailable, retain this tab's edits in memory.
+  const unsaved = new Set<string>();
   const memory: Record<string, unknown> = {};
   try {
     const storage = window.localStorage;
@@ -20,14 +21,17 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
   }
 
   return {
+    isMemoryOnly: key => unsaved.has(key),
     async get(key) { return memory[key]; },
     async getAll() { return { ...memory }; },
     async set(key, value) {
       memory[key] = value;
       try {
         window.localStorage.setItem(prefix + key, JSON.stringify(value));
+        unsaved.delete(key);
         return { success: true };
       } catch {
+        unsaved.add(key);
         return { success: false, memoryOnly: true, error: "Changes are only available in this tab" };
       }
     },
@@ -35,6 +39,7 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
       delete memory[key];
       try {
         window.localStorage.removeItem(prefix + key);
+        unsaved.delete(key);
         return { success: true };
       } catch {
         return { success: false, error: "Changes are only available in this tab" };

@@ -26,6 +26,8 @@ it.each([
   ["Plug Mini (EU)", { power: 12.5, electricCurrent: 80 }, "12.5 W"],
   ["Plug Mini (EU)", { power: "12.5", electricCurrent: 80 }, "12.5 W"],
   ["Plug Mini (IT)", { power: 0, electricCurrent: 0 }, "0.0 W"],
+  ["Plug Mini", { power: 35 }, "35.0 W"],
+  ["Plug Mini", { power: "0" }, "0.0 W"],
   ["Plug Mini", { power: "on" }, "オン"],
   ["Meter", { temperature: 23.5 }, "23.5°C / —"],
   ["Meter", { humidity: 45 }, "— / 45%"],

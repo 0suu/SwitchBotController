@@ -176,7 +176,12 @@ it("applies light, relay, lock and blind operations in the Web preview", async (
   expect(await status(light)).toMatchObject({ power: "on", brightness: 72 });
   await demo.sendCommand("mock-relaySwitchDual", "turnOn", "1");
   await demo.sendCommand("mock-relaySwitchDual", "turnOff", "2");
-  expect(await status("mock-relaySwitchDual")).toMatchObject({ switch1Status: 1, switch2Status: 0 });
+  expect(await status("mock-relaySwitchDual")).toMatchObject({
+    switch1Status: 1, switch1Power: 13.2, switch1ElectricCurrent: 120, switch1Voltage: 110,
+    switch2Status: 0, switch2Power: 0, switch2ElectricCurrent: 0,
+  });
+  await demo.sendCommand("mock-relaySwitchDual", "toggle", "2");
+  expect(await status("mock-relaySwitchDual")).toMatchObject({ switch1Power: 13.2, switch2Power: 13.2 });
   await demo.sendCommand("mock-lock", "unlock");
   expect((await status("mock-lock"))?.lockState).toBe("unlocked");
   await demo.sendCommand("mock-lock", "lock");
@@ -290,11 +295,23 @@ it.each([
     expect((await demo.sendCommand(id, command)).success).toBe(true);
     const reading = await status(id);
     expect(reading?.[field]).toBe(enabled ? (field === "weight" ? 38 : 13.2) : 0);
-    expect(reading?.electricCurrent).toBe(enabled ? 120 : 0);
+    expect(reading?.electricCurrent).toBe(enabled ? (field === "weight" ? 380 : 120) : 0);
+    expect(reading?.[field]).toBeLessThanOrEqual(Number(reading?.voltage) * Number(reading?.electricCurrent) / 1000);
     expect(reading?.electricityOfDay).toBe(original?.electricityOfDay);
     expect(reading?.usedElectricity).toBe(original?.usedElectricity);
     if (field === "power") expect(reading?.switchStatus).toBe(Number(enabled));
     else if (id === "mock-plugMiniUs") expect(reading).not.toHaveProperty("power");
     else expect(reading?.power).toBe(enabled ? "on" : "off");
+  }
+});
+
+it("validates both mode and target humidity before changing the demo humidifier", async () => {
+  const id = "mock-evaporativeHumidifier";
+  for (const parameter of [{ mode: 1, targetHumidify: 0 }, { mode: 8, targetHumidify: 100 }]) {
+    expect((await demo.sendCommand(id, "setMode", parameter)).success).toBe(true);
+  }
+  for (const parameter of [5, { mode: 0, targetHumidify: 50 }, { mode: 2, targetHumidify: 101 }, { mode: 3 }]) {
+    expect((await demo.sendCommand(id, "setMode", parameter)).success).toBe(false);
+    expect((await status(id))?.mode).toBe(8);
   }
 });

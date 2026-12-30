@@ -344,7 +344,8 @@ export function mergeCameraImageFields(definition: DeviceDefinition | undefined,
   if (!isObject(status.latestImage) || !("imageUrl" in status || "expireAt" in status)
     || !definition?.statusFields?.includes(latestImage)) return status;
   const { latestImage: nested, imageUrl, expireAt, ...rest } = status;
-  const image = hasImage(nested.imageUrl) || !hasImage(imageUrl) ? nested : { imageUrl, expireAt };
+  const image = hasImage(imageUrl) && (!hasImage(nested.imageUrl) || (nested.imageUrl === imageUrl && nested.expireAt == null))
+    ? { imageUrl, expireAt } : nested;
   return { ...rest, latestImage: image };
 }
 
@@ -388,12 +389,13 @@ function formatSwitchStatus(value: unknown) {
   return code === "" ? undefined : String(value);
 }
 
+function formatWatts(value: unknown) {
+  const watts = numericReading(value);
+  return watts == null ? undefined : `${watts.toFixed(1)} W`;
+}
+
 const wattageField: DeviceStatusField = {
-  key: "power", label: "Current power",
-  formatter: value => {
-    const watts = numericReading(value);
-    return watts == null ? undefined : `${watts.toFixed(1)} W`;
-  },
+  key: "power", label: "Current power", formatter: formatWatts,
 };
 
 // EU/IT plugs and metered relays report watt-minutes, not switch-on duration.
@@ -926,7 +928,10 @@ const definitions: DeviceDefinition[] = [
     controlFamily: "plug",
     commands: powerCommands,
     // Without the region, power may be a switch state or a numeric reading.
-    statusFields: [{ key: "power", label: "Power" }, { key: "switchStatus", label: "Switch", formatter: formatSwitchStatus }],
+    statusFields: [
+      { key: "power", label: "Power", formatter: value => formatWatts(value) ?? value },
+      { key: "switchStatus", label: "Switch", formatter: formatSwitchStatus },
+    ],
   },
   {
     key: "plugMiniEu",

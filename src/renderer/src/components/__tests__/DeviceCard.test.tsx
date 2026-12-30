@@ -63,7 +63,7 @@ describe("DeviceCard", () => {
     renderCard("Plug Mini", status);
     expect(screen.getAllByRole("img", { name: /^(Power|Switch):/ })).toHaveLength(1);
     expect(screen.getByRole("img", { name: label })).toBeInTheDocument();
-    if ("power" in status && status.power === 35) expectReadings("Power: 35");
+    if ("power" in status && status.power === 35) expectReadings("Power: 35.0 W");
   });
 
   it.each(["Plug Mini (EU)", "Plug Mini (IT)", "Outdoor Plug (EU)"])(
@@ -166,6 +166,7 @@ describe("DeviceCard", () => {
       expect(getDetailReadings(type, both).map(row => row.value)).toEqual([
         "Available", new Date(1900000000000).toLocaleString(),
       ]);
+      expect(getDetailReadings(type, { ...flat, latestImage: { imageUrl: flat.imageUrl } })).toEqual(getDetailReadings(type, both));
       const nested = { imageUrl: "https://example.test/nested?signature=other", expireAt: 1910000000 };
       expect(getDetailReadings(type, { ...flat, latestImage: nested }).map(row => row.value)).toEqual([
         "Available", new Date(1910000000000).toLocaleString(),

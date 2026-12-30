@@ -131,14 +131,15 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
     });
     const loadConfirmationSetting = async () => {
       try {
-        const stored = await window.electronStore.get(getConfirmCommandStorageKey(deviceId));
+        const key = getConfirmCommandStorageKey(deviceId);
+        const stored = await window.electronStore.get(key);
         if (!isActive) return;
         setConfirmationPreference({
           deviceId,
           enabled: typeof stored === "boolean" ? stored : false,
           loaded: true,
           saving: false,
-          error: null,
+          error: window.electronStore.isMemoryOnly?.(key) ? "memory" : null,
         });
       } catch (error) {
         console.error("Failed to load confirmation setting:", error);
