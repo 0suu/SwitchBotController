@@ -401,6 +401,59 @@ describe("device status state", () => {
     }
   });
 
+  it.each([
+    ["before", 429], ["before", 500],
+    ["after", 200], ["after", 429], ["after", 500],
+  ] as const)("handles a manual read %s the command retry deadline (HTTP %i)", async (when, code) => {
+    jest.useFakeTimers();
+    const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
+    let resolveExplicit!: (reply: any) => void;
+    getStatus.mockReset()
+      .mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveExplicit = resolve; }))
+      .mockImplementation(async (id: string) => ({
+        success: true, data: { statusCode: 100, body: status(id, 29) },
+      }));
+    sendCommand.mockReset().mockResolvedValue({
+      success: true, data: { statusCode: 100, message: "OK", body: {} },
+    });
+    try {
+      const store = configureStore({
+        reducer: {
+          devices: deviceReducer,
+          settings: () => ({ isTokenValidated: true, pollingIntervalSeconds: 0 }),
+        },
+      });
+      store.dispatch(setDevices([device("a")]));
+      await store.dispatch(fetchDeviceStatus("a"));
+      const retryAt = store.getState().devices.pollingRetryAt;
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+      const explicitRefresh = store.dispatch(fetchDeviceStatus("a"));
+      await jest.advanceTimersByTimeAsync(when === "after" ? retryAt - Date.now() : 10_000);
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      resolveExplicit(code === 200
+        ? { success: true, data: { statusCode: 100, body: status("a", 24) } }
+        : { success: false, status: code, error: "Request failed" });
+      await explicitRefresh;
+
+      const nextRetryAt = store.getState().devices.pollingRetryAt;
+      if (code === 429) {
+        expect(store.getState().devices.pollRateLimitAttempts).toBe(when === "before" ? 1 : 2);
+        expect(nextRetryAt).toBeGreaterThan(retryAt);
+      }
+      await jest.advanceTimersByTimeAsync(Math.max(500, nextRetryAt - Date.now()));
+      expect(getStatus).toHaveBeenCalledTimes(code === 200 ? 2 : 3);
+      expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(code === 200 ? 24 : 29);
+    } finally {
+      jest.useRealTimers();
+      getStatus.mockReset().mockResolvedValue({ success: true, data: { statusCode: 100, body: {} } });
+      sendCommand.mockReset().mockResolvedValue({
+        success: true, data: { statusCode: 100, message: "OK", body: {} },
+      });
+    }
+  });
+
   it("keeps only the latest deferred refresh after a second successful command", async () => {
     jest.useFakeTimers();
     const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
@@ -477,6 +530,18 @@ describe("device status state", () => {
       },
     };
   }
+
+  it("does not increase backoff for multiple 429 responses from one poll", async () => {
+    const { store, polling, requests, replies } = startPoll(["a", "b", "c", "d"]);
+    replies.get("a")!({ success: false, status: 429, error: "Rate limited" });
+    replies.get("b")!({ success: false, status: 429, error: "Rate limited" });
+    replies.get("c")!({ success: true, data: { statusCode: 100, body: status("c", 20) } });
+    await polling;
+
+    expect(requests()).toHaveLength(3);
+    expect(store.getState().devices.pollRateLimitAttempts).toBe(1);
+    expect(store.getState().devices.pollingRetryAt - Date.now()).toBeLessThanOrEqual(30_000);
+  });
 
   it.each([200, 500, 429])("rejects stale device data after cloud reactivation (HTTP %i)", async code => {
     const { store, polling, refresh, requests, reply, replies } = startPoll(["a", "b"]);

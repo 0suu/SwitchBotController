@@ -10,11 +10,13 @@ import { supportsDeviceStatus } from "../../deviceDefinitions";
 import { getPollTargets } from "../../devicePolling";
 
 const MAX_CONCURRENT_STATUS_REQUESTS = 3;
+const INITIAL_BACKOFF_MS = 30_000;
 export const API_RATE_LIMIT_ERROR = "API rate limit reached";
 
 export interface DeviceStatusMetadata {
   lastFetched: number | null;
   completedPollId?: string | null;
+  deferredCommandId?: string;
   lastError: string | null;
 }
 
@@ -69,6 +71,7 @@ function normalizeDeviceList({ deviceList, infraredRemoteList }: DeviceListRespo
 function beginStatus(state: DeviceState, deviceId: string, requestId: string) {
   state.statusRequestIds[deviceId] = requestId;
   state.deviceStatusMetadata[deviceId] = {
+    deferredCommandId: state.deviceStatusMetadata[deviceId]?.deferredCommandId,
     lastFetched: state.deviceStatusMetadata[deviceId]?.lastFetched ?? null,
     // A retry still displays the cached reading until a fresh response arrives.
     lastError: state.deviceStatuses[deviceId] ? state.deviceStatusMetadata[deviceId]?.lastError ?? null : null,
@@ -97,6 +100,7 @@ function finishStatus(state: DeviceState, requestId: string, sessionGeneration: 
     state.deviceStatusMetadata[deviceId] = { lastFetched: Date.now(), lastError: null, completedPollId: state.pollRequestId };
   } else if (error) {
     state.deviceStatusMetadata[deviceId] = {
+      deferredCommandId: state.deviceStatusMetadata[deviceId]?.deferredCommandId,
       lastFetched: state.deviceStatusMetadata[deviceId]?.lastFetched ?? null,
       lastError: error,
       completedPollId: state.pollRequestId,
@@ -131,7 +135,7 @@ function finishPoll(state: DeviceState, requestId: string) {
 function applyRateLimitWait(state: DeviceState) {
   if (state.pollingRetryAt > Date.now()) return;
   state.pollRateLimitAttempts = Math.min(6, state.pollRateLimitAttempts + 1);
-  const backoffMs = Math.min(15 * 60_000, 30_000 * 2 ** (state.pollRateLimitAttempts - 1));
+  const backoffMs = Math.min(15 * 60_000, INITIAL_BACKOFF_MS * 2 ** (state.pollRateLimitAttempts - 1));
   state.pollingRetryAt = Date.now() + backoffMs;
 }
 
@@ -209,7 +213,7 @@ export const sendDeviceCommand = createAsyncThunk(
   "devices/sendCommand",
   async (
     payload: { deviceId: string; command: string; parameter?: any; commandType?: CommandType },
-    { getState, dispatch, rejectWithValue }
+    { getState, dispatch, rejectWithValue, requestId }
   ) => {
     const { deviceId, command, parameter, commandType } = payload;
     const { settings, devices } = getState() as RootState;
@@ -228,15 +232,15 @@ export const sendDeviceCommand = createAsyncThunk(
       } else if (latestDevices.sessionGeneration === sessionGeneration && target &&
           supportsDeviceStatus(target.deviceType, (target as any).isInfraredRemote) && (target as any).enableCloudService !== false) {
         if (Date.now() < latestDevices.pollingRetryAt) {
-          dispatch(deferStatusRefresh({ deviceId, sessionGeneration }));
-          const metadata = (getState() as RootState).devices.deviceStatusMetadata[deviceId];
+          dispatch(deferStatusRefresh({ deviceId, sessionGeneration, requestId }));
           const refresh = () => {
             const current = (getState() as RootState).devices;
-            if (current.sessionGeneration !== sessionGeneration || current.statusRequestIds[deviceId] ||
-                current.deviceStatusMetadata[deviceId] !== metadata) return;
+            if (current.deviceStatusMetadata[deviceId]?.deferredCommandId !== requestId) return;
             // Another device can extend the wait before a suspended window gets its timer.
             const remaining = current.pollingRetryAt - Date.now();
             if (remaining > 0) window.setTimeout(refresh, remaining);
+            // A manual read may still be in flight at the deadline. Only a success cancels this retry.
+            else if (current.statusRequestIds[deviceId]) window.setTimeout(refresh, 500);
             else dispatch(fetchDeviceStatus(deviceId));
           };
           refresh();
@@ -344,7 +348,7 @@ export const deviceSlice = createSlice({
     },
     deferStatusRefresh: (
       state,
-      action: PayloadAction<{ deviceId: string; sessionGeneration: number }>
+      action: PayloadAction<{ deviceId: string; sessionGeneration: number; requestId: string }>
     ) => {
       const { deviceId, sessionGeneration } = action.payload;
       if (state.sessionGeneration !== sessionGeneration) return;
@@ -353,6 +357,7 @@ export const deviceSlice = createSlice({
       const previous = state.deviceStatusMetadata[deviceId];
       state.deviceStatusMetadata[deviceId] = {
         ...previous,
+        deferredCommandId: action.payload.requestId,
         lastFetched: previous?.lastFetched ?? null,
         lastError: API_RATE_LIMIT_ERROR,
       };
@@ -377,6 +382,7 @@ export const deviceSlice = createSlice({
           const previous = state.deviceStatusMetadata[deviceId];
           if (state.statusRequestIds[deviceId] || previous?.completedPollId === requestId) continue;
           state.deviceStatusMetadata[deviceId] = {
+            deferredCommandId: previous?.deferredCommandId,
             lastFetched: previous?.lastFetched ?? null,
             lastError: API_RATE_LIMIT_ERROR,
           };
@@ -445,6 +451,8 @@ export const deviceSlice = createSlice({
         if (payload) {
           if (payload.rateLimited && payload.sessionGeneration === state.sessionGeneration) {
             applyRateLimitWait(state);
+            // A user retry near the end of a wait still needs a full cooldown after another 429.
+            state.pollingRetryAt = Math.max(state.pollingRetryAt, Date.now() + INITIAL_BACKOFF_MS);
           }
           finishStatus(state, requestId, payload.sessionGeneration, payload);
         }
