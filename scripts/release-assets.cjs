@@ -28,6 +28,7 @@ function isManagedReleaseAsset(name) {
 }
 
 async function verifyUpdateMetadata(assets, version) {
+  const referenced = new Set();
   const byName = new Map(assets.map((asset) => [asset.name, asset]));
   for (const metadataName of UPDATE_FILES) {
     const metadataAsset = byName.get(metadataName);
@@ -48,6 +49,8 @@ async function verifyUpdateMetadata(assets, version) {
       if (!entry || typeof entry.url !== 'string' || !allowedExtensions.some((extension) => entry.url.endsWith(extension))) {
         fail(`Update metadata references an unexpected installer: ${metadataName}`);
       }
+      if (referenced.has(entry.url)) fail(`Duplicate installer in update metadata: ${entry.url}`);
+      referenced.add(entry.url);
       const artifact = byName.get(entry.url);
       if (!artifact) fail(`Update metadata references a missing installer: ${entry.url}`);
       if (entry.sha512 !== artifact.sha512) fail(`Update metadata SHA-512 does not match the installer: ${entry.url}`);
@@ -72,6 +75,11 @@ async function verifyUpdateMetadata(assets, version) {
     if (metadata.sha512 !== pathAsset.sha512) fail(`Update metadata SHA-512 does not match the installer: ${metadata.path}`);
     if (metadata.size !== undefined && metadata.size !== pathAsset.size) {
       fail(`Update metadata size does not match the installer: ${metadata.path}`);
+    }
+  }
+  for (const { name } of assets) {
+    if (!UPDATE_FILES.has(name) && !name.endsWith('.blockmap') && !referenced.has(name)) {
+      fail(`Installer is missing from update metadata: ${name}`);
     }
   }
 }
@@ -193,9 +201,9 @@ function compareAssets(localAssets, release) {
 async function syncRelease({ version, directory, repository, runGh }) {
   if (!repository) fail('GITHUB_REPOSITORY is required.');
   const localAssets = await inspectLocalAssets(directory, version);
-  const assetPaths = localAssets.map((asset) => asset.path);
 
   const findRelease = async () => {
+    let match = null;
     const filter = `{count: length, matches: [.[] | select(.tag_name == "${version}") | {id,tag_name,draft,prerelease}]}`;
     for (let page = 1; ; page += 1) {
       const endpoint = `repos/${repository}/releases?per_page=100&page=${page}`;
@@ -205,15 +213,15 @@ async function syncRelease({ version, directory, repository, runGh }) {
       if (!data || !Number.isSafeInteger(data.count) || data.count < 0 || data.count > 100 || !Array.isArray(data.matches)) {
         fail('gh api release list returned an invalid page.');
       }
-      if (data.matches.length > 1) fail('The release list contains duplicate entries for this tag.');
+      if (data.matches.length > 1 || (match && data.matches.length)) fail('The release list contains duplicate entries for this tag.');
       if (data.matches.length === 1) {
         const release = data.matches[0];
         if (release.draft !== true) fail('The existing release is published; refusing to modify it.');
         if (release.prerelease !== false) fail('The existing release is a prerelease or has an unknown prerelease status; refusing to mix it with a stable version.');
         if (!Number.isSafeInteger(release.id) || release.id <= 0) fail('The existing release has no valid database id.');
-        return release;
+        match = release;
       }
-      if (data.count < 100) return null;
+      if (data.count < 100) return match;
     }
   };
   const fetchRelease = async (releaseId) => {
@@ -230,7 +238,7 @@ async function syncRelease({ version, directory, repository, runGh }) {
   if (!releaseRef) {
     const create = await runGh([
       'release', 'create', version,
-      ...assetPaths,
+      '--repo', repository,
       '--verify-tag', '--draft', '--generate-notes',
     ]);
     checkedGhResult(create, 'gh release create');
@@ -238,16 +246,15 @@ async function syncRelease({ version, directory, repository, runGh }) {
     if (!releaseRef) fail('The draft release was not visible after creation.');
   }
 
+  // Recheck between uploads and address the verified draft by ID, not by tag.
   let release = await fetchRelease(releaseRef.id);
-  const missing = compareAssets(localAssets, release);
-  if (missing.length > 0) {
-    const upload = await runGh(['release', 'upload', version, ...missing.map((asset) => asset.path)]);
-    checkedGhResult(upload, 'gh release upload');
+  for (const asset of compareAssets(localAssets, release)) {
+    const url = `https://uploads.github.com/repos/${repository}/releases/${release.id}/assets?name=${encodeURIComponent(asset.name)}`;
+    const result = await runGh(['api', url, '--method', 'POST', '-H', 'Content-Type: application/octet-stream', '--input', asset.path]);
+    checkedGhResult(result, `Upload of ${asset.name}`);
+    release = await fetchRelease(releaseRef.id);
   }
-
-  release = await fetchRelease(releaseRef.id);
-  const remaining = compareAssets(localAssets, release);
-  if (remaining.length > 0) fail(`Release is still missing assets: ${remaining.map((asset) => asset.name).join(', ')}`);
+  if (compareAssets(localAssets, release).length) fail('Release is still missing assets after upload.');
 }
 
 function runGh(args) {

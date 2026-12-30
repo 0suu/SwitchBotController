@@ -56,7 +56,9 @@ async function assetFromPath(filePath, { digest = true, size } = {}) {
   };
 }
 
-function makeFakeGh({ release = null, apiTag = null, listError = false, releasePage = 1, interruptCreate = false } = {}) {
+const isUpload = args => args[0] === 'api' && args[1].startsWith('https://uploads.github.com/');
+
+function makeFakeGh({ release = null, apiTag = null, listError = false, releasePage = 1, interruptUpload = false } = {}) {
   const calls = [];
   let currentRelease = release;
   const runGh = async (args) => {
@@ -76,6 +78,18 @@ function makeFakeGh({ release = null, apiTag = null, listError = false, releaseP
       }
       return { status: 0, stdout: JSON.stringify({ count: 0, matches: [] }), stderr: '' };
     }
+    if (isUpload(args)) {
+      assert.equal(currentRelease.draft, true);
+      const asset = await assetFromPath(args[args.indexOf('--input') + 1]);
+      assert.equal(args[1], `https://uploads.github.com/repos/${REPOSITORY}/releases/42/assets?name=${asset.name}`);
+      assert.ok(!currentRelease.assets.some(existing => existing.name === asset.name));
+      if (interruptUpload && currentRelease.assets.length === 2) {
+        interruptUpload = false;
+        return { status: 1, stderr: 'simulated interruption' };
+      }
+      currentRelease.assets.push(asset);
+      return { status: 0 };
+    }
     if (args[0] === 'api') {
       if (!currentRelease) return { status: 1, stdout: '', stderr: 'release not found' };
       return { status: 0, stdout: JSON.stringify({
@@ -88,26 +102,10 @@ function makeFakeGh({ release = null, apiTag = null, listError = false, releaseP
       assert.ok(args.includes('--verify-tag'));
       assert.ok(args.includes('--draft'));
       assert.ok(!args.includes('--clobber'));
-      const assetPaths = args.slice(3).filter((value) => !value.startsWith('--'));
+      assert.equal(args[args.indexOf('--repo') + 1], REPOSITORY);
       currentRelease = { id: 42, tag_name: args[2], draft: true, prerelease: false, assets: [] };
       releasePage = 1;
-      const initialPaths = interruptCreate ? assetPaths.slice(0, 2) : assetPaths;
-      for (const filePath of initialPaths) currentRelease.assets.push(await assetFromPath(filePath));
-      if (interruptCreate) {
-        interruptCreate = false;
-        return { status: 1, stdout: '', stderr: 'simulated interruption after partial asset creation' };
-      }
-      return { status: 0, stdout: '', stderr: '' };
-    }
-    if (args[0] === 'release' && args[1] === 'upload') {
-      assert.ok(!args.includes('--clobber'));
-      const paths = args.slice(3);
-      for (const filePath of paths) {
-        const asset = await assetFromPath(filePath);
-        assert.ok(!currentRelease.assets.some((existing) => existing.name === asset.name), 'existing assets are never replaced');
-        currentRelease.assets.push(asset);
-      }
-      return { status: 0, stdout: '', stderr: '' };
+      return { status: 0 };
     }
     assert.fail(`Unexpected fake gh invocation: ${args.join(' ')}`);
   };
@@ -157,27 +155,26 @@ test('a new draft is created once with all verified local assets', async (t) => 
 
   assert.equal(fake.getRelease().assets.length, 7);
   assert.equal(fake.calls.filter((args) => args[0] === 'release' && args[1] === 'create').length, 1);
-  assert.equal(fake.calls.filter((args) => args[0] === 'release' && args[1] === 'upload').length, 0);
+  assert.equal(fake.calls.filter(isUpload).length, 7);
 });
 
 test('a retry keeps assets from an interrupted draft creation and fills only gaps', async (t) => {
   const directory = await makeFixture(t);
   const local = await inspectLocalAssets(directory, VERSION);
-  const fake = makeFakeGh({ interruptCreate: true });
+  const fake = makeFakeGh({ interruptUpload: true });
 
   await assert.rejects(
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }),
-    /gh release create failed/,
+    /simulated interruption/,
   );
   const retainedNames = fake.getRelease().assets.map((asset) => asset.name);
   assert.equal(retainedNames.length, 2);
+  fake.calls.length = 0;
 
   await syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh });
-  const upload = fake.calls.find((args) => args[0] === 'release' && args[1] === 'upload');
-  const uploadedNames = upload.slice(3).map((filePath) => path.basename(filePath));
+  const uploadedNames = fake.calls.filter(isUpload).map(args => path.basename(args.at(-1)));
   assert.equal(fake.getRelease().assets.length, local.length);
   assert.ok(retainedNames.every((name) => !uploadedNames.includes(name)));
-  assert.ok(!upload.includes('--clobber'));
 });
 
 test('release list API errors stop before draft creation', async (t) => {
@@ -273,7 +270,7 @@ test('matching draft assets are left untouched', async (t) => {
   const fake = makeFakeGh({ release: { draft: true, prerelease: false, assets: await Promise.all(local.map((asset) => assetFromPath(asset.path))) } });
   await syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh });
 
-  assert.equal(fake.calls.filter((args) => args[0] === 'release' && args[1] === 'upload').length, 0);
+  assert.equal(fake.calls.filter(isUpload).length, 0);
   assert.equal(fake.calls.filter((args) => args[0] === 'release' && args[1] === 'create').length, 0);
 });
 
@@ -283,10 +280,7 @@ test('a matching draft receives only missing assets without clobber', async (t) 
   const fake = makeFakeGh({ release: { draft: true, prerelease: false, assets: [await assetFromPath(local[0].path)] } });
   await syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh });
 
-  const upload = fake.calls.find((args) => args[0] === 'release' && args[1] === 'upload');
-  assert.ok(upload);
-  assert.equal(upload.length - 3, local.length - 1);
-  assert.ok(!upload.includes('--clobber'));
+  assert.equal(fake.calls.filter(isUpload).length, local.length - 1);
   assert.equal(fake.getRelease().assets.length, local.length);
 });
 
@@ -305,7 +299,7 @@ test('same-name assets with a different hash or size stop before upload', async 
         syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }),
         /does not match this build/,
       );
-      assert.equal(fake.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+      assert.equal(fake.calls.some(isUpload), false);
       assert.equal(fake.calls.some((args) => args[0] === 'release' && args[1] === 'create'), false);
     }
   }
@@ -325,7 +319,7 @@ test('a case-only asset name collision is rejected rather than uploaded', async 
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }),
     /name does not match this build/,
   );
-  assert.equal(fake.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+  assert.equal(fake.calls.some(isUpload), false);
 });
 
 test('published releases and stale generated assets are rejected', async (t) => {
@@ -336,7 +330,7 @@ test('published releases and stale generated assets are rejected', async (t) => 
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: published.runGh }),
     /published; refusing to modify it/,
   );
-  assert.equal(published.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+  assert.equal(published.calls.some(isUpload), false);
 
   const stale = makeFakeGh({ release: {
     draft: true,
@@ -347,7 +341,7 @@ test('published releases and stale generated assets are rejected', async (t) => 
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: stale.runGh }),
     /stale or unexpected generated asset/,
   );
-  assert.equal(stale.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+  assert.equal(stale.calls.some(isUpload), false);
   assert.equal(local.length, 7);
 });
 
@@ -358,8 +352,8 @@ test('a same-tag prerelease draft is rejected without uploading assets', async (
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }),
     /prerelease.*refusing to mix/,
   );
-  assert.equal(fake.calls.some((args) => args[0] === 'api' && args[3]?.endsWith('/releases/42')), false);
-  assert.equal(fake.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+  assert.equal(fake.calls.some((args) => args[0] === 'api' && args[1].endsWith('/releases/42')), false);
+  assert.equal(fake.calls.some(isUpload), false);
 });
 
 test('the release API response must match the requested tag', async (t) => {
@@ -372,7 +366,7 @@ test('the release API response must match the requested tag', async (t) => {
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }),
     /identity does not match/,
   );
-  assert.equal(fake.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+  assert.equal(fake.calls.some(isUpload), false);
 });
 
 test('an existing draft asset without a digest is not assumed to match', async (t) => {
@@ -384,5 +378,42 @@ test('an existing draft asset without a digest is not assumed to match', async (
     syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }),
     /no SHA-256 digest/,
   );
-  assert.equal(fake.calls.some((args) => args[0] === 'release' && args[1] === 'upload'), false);
+  assert.equal(fake.calls.some(isUpload), false);
+});
+
+test('an installer outside the update metadata is never uploaded', async (t) => {
+  for (const suffix of ['win-arm64.exe', 'mac-x64.zip', 'mac-x64.dmg']) {
+    const name = `SwitchBot-Controller-${VERSION}-${suffix}`;
+    const directory = await makeFixture(t, { [name]: 'stale installer', [name + '.blockmap']: 'old blockmap' });
+    await assert.rejects(inspectLocalAssets(directory, VERSION), /missing from update metadata/);
+  }
+});
+
+test('publication between uploads stops the next write', async (t) => {
+  const directory = await makeFixture(t);
+  const fake = makeFakeGh();
+  const runGh = async args => {
+    const result = await fake.runGh(args);
+    if (isUpload(args)) fake.getRelease().draft = false;
+    return result;
+  };
+  await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh }), /published/);
+  assert.equal(fake.calls.filter(isUpload).length, 1);
+});
+
+test('a second page containing the same tag blocks writes', async (t) => {
+  const directory = await makeFixture(t);
+  const fake = makeFakeGh({ release: { draft: true, prerelease: false, assets: [] } });
+  const runGh = async args => {
+    const result = await fake.runGh(args);
+    if (args[1] === '--jq') {
+      const data = JSON.parse(result.stdout);
+      if (args[3].endsWith('page=1')) data.count = 100;
+      else data.matches = [{ id: 43, draft: true, prerelease: false }];
+      result.stdout = JSON.stringify(data);
+    }
+    return result;
+  };
+  await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh }), /duplicate/);
+  assert.equal(fake.calls.filter(isUpload).length, 0);
 });
