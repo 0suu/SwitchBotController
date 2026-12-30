@@ -79,7 +79,8 @@ export const usePersistedDeviceControlState = <T,>(
   );
   const latestStateRef = useRef(state);
   const lastSubmittedRef = useRef<Submission>({ value: defaultValue });
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [restored, setRestored] = useState<{ key: string; failed: boolean } | null>(null);
+  const loadedKey = restored?.failed ? null : restored?.key;
   const storageKeyRef = useRef(storageKey);
   const pendingUpdatesRef = useRef<Array<SetStateAction<T>> | null>(null);
   defaultValueRef.current = defaultValue;
@@ -110,7 +111,7 @@ export const usePersistedDeviceControlState = <T,>(
   useEffect(() => {
     let cancelled = false;
     let loaded = false;
-    setLoadedKey(null);
+    setRestored(null);
     const updates: Array<SetStateAction<T>> = [];
     pendingUpdatesRef.current = enabled && persist ? updates : null;
     const defaults = defaultValueRef.current;
@@ -163,7 +164,10 @@ export const usePersistedDeviceControlState = <T,>(
       } catch (error) {
         console.error(`Failed to load device control draft for ${storageKey}:`, error);
         // Keep edits in memory, but never overwrite fields we could not read.
-        if (!cancelled) pendingUpdatesRef.current = null;
+        if (!cancelled) {
+          pendingUpdatesRef.current = null;
+          setRestored({ key: storageKey, failed: true });
+        }
         return;
       }
 
@@ -189,7 +193,7 @@ export const usePersistedDeviceControlState = <T,>(
       latestStateRef.current = nextValue;
       lastSubmittedRef.current = pending ?? { value: needsMigration ? undefined : persistedValue };
       loaded = true;
-      setLoadedKey(storageKey);
+      setRestored({ key: storageKey, failed: false });
       setState(nextValue);
     };
 
@@ -238,5 +242,8 @@ export const usePersistedDeviceControlState = <T,>(
     setState(nextValue);
   }, [enabled, persist, storageKey]);
 
-  return [state, updateState] as const;
+  // A button that uses the saved parameter must not send a temporary default.
+  const loading = enabled && persist && restored?.key !== storageKey;
+  const failed = restored?.key === storageKey && restored.failed;
+  return [state, updateState, { loading, failed }] as const;
 };

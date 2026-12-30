@@ -112,6 +112,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     parameter: any;
     commandType: CommandType;
   } | null>(null);
+  const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
 
   const needsStoredConfirmation =
     confirmationSettingReadyProp === undefined &&
@@ -128,6 +129,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
 
   useEffect(() => {
     setPendingCommand(null);
+    setConfirmationMessage(null);
   }, [device.deviceId]);
 
   useEffect(() => {
@@ -168,7 +170,7 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     confirmationSettingReadyProp ??
     (!needsStoredConfirmation || storedConfirmation?.deviceId === device.deviceId);
 
-  const confirmMessageForCommand = (command: string) => {
+  const confirmMessageForCommand = (command: string, parameter?: unknown) => {
     switch (command) {
       case COMMAND_TURN_ON:
         return t("Confirm turn on");
@@ -176,6 +178,16 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
         return t("Confirm turn off");
       case COMMAND_PRESS:
         return t("Confirm press");
+      case "deleteImage":
+        if (parameter === "random") return t("Confirm random image deletion");
+        if (parameter === "newest") return t("Confirm newest image deletion");
+        if (parameter === "oldest") return t("Confirm oldest image deletion");
+        return t("Delete Image");
+      case "customPage":
+        if (parameter === "") return t("Confirm custom page deletion");
+        return t("Set custom page");
+      case "customQuote":
+        return t("Set today's quote");
       default:
         return t(
           definition?.commands?.find((item) => item.command === command)?.label ||
@@ -228,8 +240,11 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
     requiresConfirmation = false
   ) => {
     if (inFlightRef.current || controlsDisabled) return;
-    const spec = definition?.commands?.find(item => item.command === command);
-    if (requiresConfirmation || spec?.requiresConfirmation || shouldConfirmCommand(command)) {
+    const commands = definition?.commands ?? [];
+    const spec = commands.find(item => item.command === command && item.fixedParameter === parameter)
+      ?? commands.find(item => item.command === command);
+    if (requiresConfirmation || spec?.requiresConfirmation || spec?.sensitive || shouldConfirmCommand(command)) {
+      setConfirmationMessage(confirmMessageForCommand(command, parameter));
       setPendingCommand({ deviceId: device.deviceId, command, parameter, commandType });
       return;
     }
@@ -289,13 +304,16 @@ export const DeviceControls: React.FC<DeviceControlsProps> = ({
       <Dialog
         open={Boolean(pendingCommand)}
         onClose={handleConfirmCancel}
+        slotProps={{
+          transition: {
+            onExited: () => setConfirmationMessage(null),
+          },
+        }}
       >
         <DialogTitle>{t("Confirm action")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {device.deviceName || device.deviceId}: {pendingCommand
-              ? confirmMessageForCommand(pendingCommand.command)
-              : t("Confirm command")}
+            {device.deviceName || device.deviceId}: {confirmationMessage ?? t("Confirm command")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>

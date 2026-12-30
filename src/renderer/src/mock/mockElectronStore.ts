@@ -28,7 +28,7 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
         window.localStorage.setItem(prefix + key, JSON.stringify(value));
         return { success: true };
       } catch {
-        return { success: false, error: "Changes are only available in this tab" };
+        return { success: false, memoryOnly: true, error: "Changes are only available in this tab" };
       }
     },
     async delete(key) {

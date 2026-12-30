@@ -81,6 +81,7 @@ export const VacuumControls: React.FC<DeviceControlProps> = ({
           <CommandSlider
             range={range}
             label={t("Vacuum suction level")}
+            caption={`${t("Vacuum suction level")} · ${t("Vacuum suction level map")}`}
             value={vacuumPowerLevel}
             onChange={value => setDraft(current => ({ ...current, vacuumPowerLevel: value }))}
             onCommit={value => sendCommand("PowLevel", value)}

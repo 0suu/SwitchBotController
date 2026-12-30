@@ -4,7 +4,7 @@ import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
 import { getCommandRange, getCommandOptions } from "../../deviceDefinitions";
 import { CommandSlider, rangeValue } from "./CommandSlider";
-import { SectionLabel } from "./utils";
+import { DraftLoadWarning, SectionLabel } from "./utils";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 import {
@@ -27,9 +27,10 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
   const childLock = getCommandOptions(device.deviceType, "setChildLock");
   // Preserve the existing draft keys for both models.
   const field = isEvaporativeHumidifier ? "targetHumidify" : "humidifierLevel";
-  const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "humidifier", {
+  const [draft, setDraft, restore] = usePersistedDeviceControlState(device.deviceId, "humidifier", {
     [field]: range?.defaultValue ?? range?.min ?? 0,
   });
+  const level = range ? rangeValue(range, draft[field]) : 0;
 
   const gridColumns = dense ? 2 : 3;
   const maxControlWidth = dense ? 360 : 520;
@@ -67,14 +68,15 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
       </Box>
       {range && (
         <>
+          {restore.failed && <DraftLoadWarning />}
           <Box sx={buttonGridSx}>
             {range.presets?.map(({ label, parameter }) => (
               <Button
                 key={label}
                 size="small"
                 variant="outlined"
-                onClick={() => sendCommand(COMMAND_SET_MODE, parameter(rangeValue(range, draft[field])))}
-                disabled={controlsDisabled}
+                onClick={() => sendCommand(COMMAND_SET_MODE, parameter(level))}
+                disabled={controlsDisabled || (isEvaporativeHumidifier && restore.loading)}
                 fullWidth
               >
                 {t(label)}
@@ -101,7 +103,8 @@ export const HumidifierControls: React.FC<DeviceControlProps> = ({
             <CommandSlider
               range={range}
               label={isEvaporativeHumidifier ? t("Target humidity") : t("Atomization efficiency")}
-              value={draft[field]}
+              caption={isEvaporativeHumidifier ? t("Humidity target hint").replace("{value}", String(level)) : undefined}
+              value={level}
               onChange={value => setDraft(current => ({ ...current, [field]: value }))}
               onCommit={isEvaporativeHumidifier ? undefined : value => sendCommand(COMMAND_SET_MODE, value)}
               disabled={controlsDisabled}

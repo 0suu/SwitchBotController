@@ -4,28 +4,27 @@ import { Provider } from "react-redux";
 import { render, screen } from "@testing-library/react";
 import { AnyDevice } from "../../../../api/types";
 import { DeviceCard } from "../DeviceCard";
-import { deviceDefinitions, getStatusFieldsForDevice } from "../../deviceDefinitions";
+import { deviceDefinitions, getDetailReadings, getStatusFieldsForDevice } from "../../deviceDefinitions";
 import { translate } from "../../i18n";
 import devicesReducer from "../../store/slices/deviceSlice";
 
 jest.mock("../DeviceControls", () => ({
   DeviceControls: ({ status }: { status?: Record<string, unknown> }) => (
-    <div data-testid="device-controls" data-temperature={status?.temperature ?? ""} />
+    <div data-testid="device-controls" data-temperature={String(status?.temperature ?? "")} />
   ),
 }));
-jest.mock("../../useTranslation", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const createStore = () => configureStore({
+const createStore = (language = "en") => configureStore({
   reducer: {
     devices: devicesReducer,
-    settings: () => ({ language: "en" }),
+    settings: () => ({ language }),
   },
 });
 
 describe("DeviceCard", () => {
-  function renderCard(deviceType: string, status: Record<string, unknown>) {
+  function renderCard(deviceType: string, status: Record<string, unknown>, language = "en") {
     const device = { deviceId: "d", deviceName: "Desk", deviceType, enableCloudService: true, hubDeviceId: "hub" };
-    return render(<Provider store={createStore()}><DeviceCard device={device} status={status} onSelect={jest.fn()} /></Provider>);
+    return render(<Provider store={createStore(language)}><DeviceCard device={device} status={status} onSelect={jest.fn()} /></Provider>);
   }
 
   function expectReadings(...labels: string[]) {
@@ -71,7 +70,7 @@ describe("DeviceCard", () => {
     "distinguishes zero watts from energy usage and the switch state on %s", deviceType => {
       renderCard(deviceType, { power: 0, switchStatus: 1, electricCurrent: 0, usedElectricity: 16 });
       expect(screen.getByRole("img", { name: "Switch: On" })).toBeInTheDocument();
-      expectReadings("Current power: 0.0 W", "Current: 0 mA", "Used Electricity: 16");
+      expectReadings("Current power: 0.0 W", "Current: 0 mA", "Energy used today: 0.27 Wh");
       expect(screen.queryByLabelText("Power: Off")).toBeNull();
     }
   );
@@ -94,6 +93,128 @@ describe("DeviceCard", () => {
     expect(screen.getByRole("img", { name: "unlocked" })).toBeInTheDocument();
     expectReadings("Door: closed", "Calibrated: false");
     expect(screen.getByText("14%")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["lock", "施錠"], ["unlock", "解錠"], ["locked", "施錠"], ["unlocked", "解錠"],
+  ])("keeps the lock icon and the door status separate for %s", (lockState, label) => {
+    renderCard("Smart Lock Pro", { lockState, doorState: "close" }, "ja");
+    expect(screen.getByRole("img", { name: label })).toBeInTheDocument();
+    expectReadings("ドア: 閉");
+  });
+
+  it.each([
+    ["jammed", "作動異常"], ["halfLocked", "施錠不完全"], ["locking", "施錠動作中"],
+    ["unlocking", "解錠動作中"], ["latchBoltLocked", "latchBoltLocked"], ["futureState", "futureState"],
+  ])("does not show a locked or unlocked icon for %s", (lockState, label) => {
+    renderCard("Smart Lock Ultra Max", { lockState }, "ja");
+    expectReadings(`錠の状態: ${label}`);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it.each([
+    ["Bot", 59, "20–60%"], ["WoCurtain", 80, "≥60%"], ["Curtain 3", 15, "10–20%"],
+    ["Smart Lock", 10, "<10%"], ["WoLockPro", 10, "10%"], ["Curtain4", 80, "80%"],
+    ["WoCurtain4", 5, "5%"], ["Meter", 20, "10–20%"], ["MeterPlus", 60, "20–60%"],
+    ["WoIOSensor", 100, "≥60%"], ["Meter Pro", 100, "100%"], ["MeterPro", 60, "60%"],
+    ["Contact Sensor", 100, "≥60%"], ["Motion Sensor", 10, "<10%"], ["Presence Sensor", 20, "10–20%"],
+    ["K10+", 60, "60%"], ["Lock Vision", 20, "20%"],
+  ] as const)("distinguishes battery bands and exact readings on %s at %s", (type, battery, expected) => {
+    renderCard(type, { battery }, "ja");
+    expect(screen.getByRole("img", { name: `電池残量: ${expected}` })).toHaveTextContent(expected);
+    expect(getDetailReadings(type, { battery: String(battery) })[0].value).toBe(expected);
+  });
+
+  it("does not present the non-metered relay's fixed zeros as readings", () => {
+    const status = { switchStatus: 1, power: 0, voltage: 0, usedElectricity: 0, electricCurrent: 0 };
+    renderCard("Relay Switch 1", status, "ja");
+    expect(screen.getByRole("img", { name: "電源: オン" })).toBeInTheDocument();
+    expect(screen.queryByText(/電流|電圧|電力/)).toBeNull();
+    expect(getDetailReadings("Relay Switch 1", status).map(row => row.key)).toEqual(["switchStatus"]);
+    expect(getDetailReadings("Relay Switch 1PM", status).map(row => row.value)).toEqual(["On", "0.0 W", "0.0 V", "0 Wh", "0 mA"]);
+  });
+
+  it("distinguishes watt-minutes, instantaneous power and usage duration", () => {
+    renderCard("Relay Switch 2PM", { switch1UsedElectricity: 60, switch2UsedElectricity: 150 }, "ja");
+    expectReadings("チャンネル1の本日の使用電力量: 1 Wh", "チャンネル2の本日の使用電力量: 2.5 Wh");
+    expect(getDetailReadings("Plug Mini (JP)", { electricityOfDay: 60 })[0].value).toBe("60 min");
+  });
+
+  it.each(["Pan/Tilt Cam Plus 3K", "Outdoor Pan/Tilt Cam 3K", "Solar Pan/Tilt Cam 2K"])(
+    "shows snapshot availability and expiry without printing the signed URL on %s", type => {
+      const latestImage = { imageUrl: "https://example.test/image?signature=private", expireAt: 1900000000 };
+      renderCard(type, { latestImage }, "ja");
+      expectReadings("最新の画像: あり");
+      expect(screen.queryByText(/signature|object Object/)).toBeNull();
+      expect(getDetailReadings(type, { latestImage }).map(row => row.value)).toEqual([
+        "Available", new Date(1900000000000).toLocaleString(),
+      ]);
+      expect(getDetailReadings(type, { latestImage: {} })[0].value).toBe("None");
+      expect(getDetailReadings(type, latestImage).map(row => row.value)).toEqual([
+        "Available", new Date(1900000000000).toLocaleString(),
+      ]);
+    }
+  );
+
+  it.each(["Pan/Tilt Cam Plus 3K", "Outdoor Pan/Tilt Cam 3K", "Solar Pan/Tilt Cam 2K"])(
+    "merges duplicate image fields on %s without mixing image expiration dates", type => {
+      const flat = { imageUrl: "https://example.test/flat?signature=private", expireAt: 1900000000 };
+      const both = { ...flat, latestImage: {} };
+      renderCard(type, both, "ja");
+      expectReadings("最新の画像: あり");
+      expect(screen.queryByText(/最新の画像: なし|signature/)).toBeNull();
+      expect(getDetailReadings(type, both).map(row => row.value)).toEqual([
+        "Available", new Date(1900000000000).toLocaleString(),
+      ]);
+      const nested = { imageUrl: "https://example.test/nested?signature=other", expireAt: 1910000000 };
+      expect(getDetailReadings(type, { ...flat, latestImage: nested }).map(row => row.value)).toEqual([
+        "Available", new Date(1910000000000).toLocaleString(),
+      ]);
+    }
+  );
+
+  it("separates filter service life and elapsed hours and keeps zero", () => {
+    const filterElement = { effectiveUsageHours: 240, usedHours: 0 };
+    renderCard("Humidifier2", { filterElement }, "ja");
+    expect(screen.queryByText(/フィルター/)).toBeNull();
+    expect(getDetailReadings("Humidifier2", { filterElement }).map(row => [translate("ja", row.label), row.value]))
+      .toEqual([["フィルター使用時間", "0 h"], ["フィルター有効使用時間", "240 h"]]);
+  });
+
+  it("keeps additional filter measurements in details with or without known readings", () => {
+    const status = { filterElement: { remaining: 0 } };
+    expect(getDetailReadings("Humidifier2", status)).toMatchObject([{ label: "remaining", value: 0 }]);
+    expect(getDetailReadings("Humidifier2", { filterElement: { ...status.filterElement, usedHours: 0 } })
+      .map(row => row.value)).toEqual(["0 h", 0]);
+  });
+
+  it.each([
+    ["Contact Sensor", { openState: "timeOutNotClose", moveDetected: false }, ["開閉: 開いたまま", "人感: 未検知"]],
+    ["Contact Sensor", { openState: "close" }, ["開閉: 閉"]],
+    ["Hub 2", { lightLevel: 9 }, ["照度レベル: 9/20"]],
+    ["Hub 3", { lightLevel: 9 }, ["照度レベル: 9/10"]],
+    ["Hub 4", { lightLevel: 4, moveDetected: true }, ["照度レベル: 4/10", "人感: 検知"]],
+    ["Presence Sensor", { detected: false, lightLevel: 7 }, ["在室: 未検知", "照度レベル: 7/20"]],
+    ["Universal Remote", { chargingStatus: "uncharged" }, ["充電状態: 充電していません"]],
+  ] as const)("interprets %s readings in context", (type, status, labels) => {
+    renderCard(type, status, "ja");
+    expectReadings(...labels);
+  });
+
+  it("renders the translated AI Frame, KATA Friends, and MindClip status values on cards", () => {
+    renderCard("AI Art Frame", { displayMode: 0 }, "ja");
+    expectReadings("表示モード: 静止画");
+
+    renderCard("Kata Friends", {
+      mode: "Standby", status: "Welcoming Home", childLock: "on", hospitalized: 1,
+    }, "ja");
+    expectReadings("モード: まってて", "ステータス: お出迎え中", "チャイルドロック: オン", "サービス状態: 修理中");
+
+    renderCard("AI MindClip", {
+      chargingStatus: 0, recordingStatus: 0, uploadStatus: 0, hasUntransferredFiles: true,
+    }, "ja");
+    expectReadings("充電状態: 充電していません", "録音状態: 録音していません",
+      "アップロード状態: 未アップロード", "録音の転送状況: 未転送の録音あり");
   });
 
   it("never shows an unrecognized switch state as off", () => {
@@ -181,17 +302,54 @@ describe("DeviceCard", () => {
     expectReadings("Color: 18:52:86", "Power: unknown", "Brightness: 0%");
   });
 
-  it.each(["Humidifier2", "Evaporative Humidifier"])("labels the %s readings, including false values", deviceType => {
+  it.each(["Humidifier2", "Evaporative Humidifier", "Evaporative Humidifier (Auto-refill)"])("labels the %s readings, including false values", deviceType => {
     renderCard(deviceType, { power: "on", humidity: 45, mode: 2, drying: false, childLock: false, filterElement: 85 });
-    expectReadings("Humidity: 45%", "Mode: 2", "Drying: false", "ChildLock: false");
-    expect(screen.queryByText(/Filter/)).toBeNull();
+    expectReadings("Humidity: 45%", "Mode: Level 3", "Filter drying: Stopped", "Child Lock: Off");
+    expect(screen.queryByText(/^Filter:/)).toBeNull();
     expect(screen.getByRole("img", { name: "Power: On" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ja", true, "チャイルドロック: オン", "オン"],
+    ["ja", false, "チャイルドロック: オフ", "オフ"],
+    ["en", true, "Child Lock: On", "On"],
+    ["en", false, "Child Lock: Off", "Off"],
+  ] as const)("shows the Humidifier child lock in %s for %s on both screens", (language, childLock, reading, expected) => {
+    renderCard("Humidifier", { childLock }, language);
+    expectReadings(reading);
+    const [field] = getDetailReadings("Humidifier", { childLock });
+    expect(translate(language, String(field.value))).toBe(expected);
+  });
+
+  it("distinguishes the selected drying mode from active filter drying", () => {
+    renderCard("Humidifier2", { power: "off", humidity: 45, mode: 8, drying: false, childLock: false }, "ja");
+    expectReadings("湿度: 45%", "モード: 内部乾燥", "フィルター乾燥: 停止中", "チャイルドロック: オフ");
+    expect(screen.queryByText(/除湿/)).toBeNull();
+  });
+
+  it("keeps unknown modes visible and does not infer drying from the mode code", () => {
+    renderCard("Humidifier2", { mode: 99, drying: true }, "ja");
+    expectReadings("モード: 99", "フィルター乾燥: 運転中");
   });
 
   it.each(["Ceiling Light", "Ceiling Light Pro"])("labels brightness and color temperature on %s", deviceType => {
     renderCard(deviceType, { power: "off", brightness: 80, colorTemperature: 6500 });
     expectReadings("Brightness: 80%", "ColorTemp: 6500K");
     expect(screen.getByRole("img", { name: "Power: Off" })).toBeInTheDocument();
+  });
+
+  it.each([[true, "On"], [false, "Off"], ["on", "On"], ["off", "Off"]] as const)(
+    "keeps the RGBICWW ceiling light power indicator for %s", (power, expected) => {
+      renderCard("RGBICWW Ceiling Light", { power });
+      expect(screen.getByRole("img", { name: `Power: ${expected}` })).toBeInTheDocument();
+      expect(getDetailReadings("RGBICWW Ceiling Light", { power })[0].value).toBe(expected);
+    }
+  );
+
+  it.each([["partial", "Partially on"], ["newState", "newState"]])("preserves the separate %s power state", (power, expected) => {
+    renderCard("RGBICWW Ceiling Light", { power });
+    expectReadings(`Power: ${expected}`);
+    expect(getDetailReadings("RGBICWW Ceiling Light", { power })[0].value).toBe(expected);
   });
 
   it("keeps main and color light readings distinct", () => {

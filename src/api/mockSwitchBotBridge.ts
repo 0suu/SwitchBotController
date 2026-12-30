@@ -1,5 +1,5 @@
 import { AnyDevice, DeviceListResponseBody, DeviceStatusResponseBody, InfraredRemote, SceneListResponseBody } from "./types";
-import { deviceDefinitions } from "../renderer/src/deviceDefinitions";
+import { deviceDefinitions, keypadParameterError, type ParameterSpec } from "../renderer/src/deviceDefinitions";
 
 const HUB_ID = "mock-hub-all-types";
 
@@ -44,16 +44,16 @@ const sampleStatusValue = (key: string) => {
     electricCurrent: 120,
     usedElectricity: 2,
     online: true,
-    workingStatus: "docked",
+    workingStatus: "StandBy",
     onlineStatus: "online",
-    taskType: "cleaning",
+    taskType: "standBy",
     colorTemperature: 4000,
     status: 0,
     switchStatus: 0,
     switch1Status: 0,
     switch2Status: 1,
     CO2: 600,
-    lightLevel: 30,
+    lightLevel: 8,
     moveDetected: false,
     targetTemperature: 22,
     childLock: false,
@@ -62,6 +62,17 @@ const sampleStatusValue = (key: string) => {
   };
   return defaults[key];
 };
+
+const isOn = (value: unknown) =>
+  value === true || value === 1 || (typeof value === "string" && value.toLowerCase() === "on");
+
+const updateCeilingLightPower = (status: DeviceStatusResponseBody) => {
+  const poweredLights = Number(isOn(status.mainLightPower)) + Number(isOn(status.colorLightPower));
+  status.power = poweredLights === 2 ? "on" : poweredLights === 1 ? "partial" : "off";
+};
+
+const enumAccepts = (parameterSpec: ParameterSpec | undefined, value: unknown) =>
+  parameterSpec?.type === "enum" && parameterSpec.options.some(option => option.value === value);
 
 const buildMockDeviceAndStatus = () => {
   const entries = deviceDefinitions
@@ -84,7 +95,28 @@ const buildMockDeviceAndStatus = () => {
         const value = sampleStatusValue(field.key);
         if (value !== undefined) status[field.key] = value;
       });
-      if ("switchStatus" in status && "power" in status) status.power = 0;
+      if ("switchStatus" in status && "power" in status) {
+        status.power = 0;
+        status.electricCurrent = 0;
+      }
+      if (def.key === "evaporativeHumidifier") {
+        status.mode = 5;
+        status.drying = false;
+        status.filterElement = { usedHours: 20, effectiveUsageHours: 240 };
+      }
+      if (def.key === "airPurifier") status.mode = 3;
+      if (def.key === "smartRadiator") status.mode = 1;
+      if (def.key === "fan" || def.key === "fan2Pro") status.mode = "direct";
+      if (def.key === "contactSensor") status.openState = "close";
+      if (def.key === "presenceSensor") status.detected = false;
+      if (def.key === "kataFriends") Object.assign(status, {
+        mode: "Normal", status: "Playing", hospitalized: 0, childLock: "off",
+      });
+      if (def.key === "rgbicwwCeilingLight") updateCeilingLightPower(status);
+      if (def.key === "aiMindClip") Object.assign(status, {
+        chargingStatus: 0, recordingStatus: 0, uploadStatus: 0, hasUntransferredFiles: false,
+      });
+      if (def.key === "aiArtFrame" || def.key === "aiArtFrame2") status.displayMode = 1;
       return { device, status };
     });
 
@@ -120,6 +152,9 @@ const mockStatuses: Record<string, DeviceStatusResponseBody> = mockDeviceEntries
   acc[entry.device.deviceId] = entry.status;
   return acc;
 }, {} as Record<string, DeviceStatusResponseBody>);
+const mockArtFrameImageIndices: Record<string, number> = {};
+// The demo restores the previous heating mode when its thermostat is turned on.
+let lastHeatingMode = 1;
 
 const scenes: SceneListResponseBody = [
   { sceneId: "scene-relax", sceneName: "リラックス" },
@@ -160,8 +195,13 @@ export const mockSwitchBotBridge = {
       return { success: false, error: "Device not found" };
     }
     const declared = deviceDefinitions.find(def => "mock-" + def.key === deviceId);
-    if (!declared?.commands?.some(action => action.command === command)) {
+    const commandDefinition = declared?.commands?.find(action => action.command === command);
+    if (!declared || !commandDefinition) {
       return { success: false, error: "Unsupported demo command" };
+    }
+    const spec = commandDefinition.parameter;
+    if (spec?.type === "text" && spec.validateJson && !spec.validateJson(parameter)) {
+      return { success: false, error: "Invalid command parameter" };
     }
     switch (command) {
       case "turnOn":
@@ -172,17 +212,29 @@ export const mockSwitchBotBridge = {
           if (!["1", "2"].includes(parameter)) return { success: false, error: "Invalid channel" };
           const field = "switch" + parameter + "Status";
           status[field] = Number(on(!!status[field]));
+        } else if (declared.key === "rgbicwwCeilingLight") {
+          const nextOn = command === "turnOn" || (command === "toggle" && status.power !== "on");
+          status.mainLightPower = nextOn ? "on" : "off";
+          status.colorLightPower = nextOn ? "on" : "off";
+          updateCeilingLightPower(status);
+        } else if (declared.key === "smartRadiator") {
+          status.mode = command === "turnOff" ? 2 : lastHeatingMode;
+        } else if ("weight" in status) {
+          // The US model only reports measured watts; the Japanese model also has a power flag.
+          const enabled = on(!!status.weight);
+          if ("power" in status) status.power = enabled ? "on" : "off";
+          status.weight = enabled ? sampleStatusValue("weight") : 0;
+          status.electricCurrent = enabled ? sampleStatusValue("electricCurrent") : 0;
         } else if ("switchStatus" in status) {
           status.switchStatus = Number(on(!!status.switchStatus));
           if ("power" in status) status.power = status.switchStatus ? 13.2 : 0;
-        }
-        else if (declared.key === "garageDoor") status.doorStatus = on(status.doorStatus === 0) ? 0 : 1;
+          if ("electricCurrent" in status) status.electricCurrent = status.switchStatus ? sampleStatusValue("electricCurrent") : 0;
+        } else if (declared.key === "garageDoor") status.doorStatus = on(status.doorStatus === 0) ? 0 : 1;
         else if (declared.controlFamily === "curtain") status.slidePosition = on(false) ? 0 : 100;
-        else status.power = on(status.power === "on") ? "on" : "off";
+        else if ("power" in status) status.power = on(status.power === "on") ? "on" : "off";
         break;
       }
       case "setPosition": {
-        const spec = declared.commands.find(item => item.command === command)?.parameter;
         if (spec?.type === "text" && spec.validate && !spec.validate(String(parameter))) {
           return { success: false, error: "Invalid position" };
         }
@@ -212,29 +264,147 @@ export const mockSwitchBotBridge = {
       case "setColorTemperature": status.colorTemperature = Number(parameter); break;
       case "setColor": status.color = parameter; break;
       case "turnOnMainLight":
-      case "turnOffMainLight": status.mainLightPower = command === "turnOnMainLight" ? "on" : "off"; break;
+      case "turnOffMainLight":
+        status.mainLightPower = command === "turnOnMainLight" ? "on" : "off";
+        updateCeilingLightPower(status);
+        break;
       case "setMainLightBrightness": status.mainLightBrightness = Number(parameter); break;
       case "setMainLightColorTemp": status.mainLightColorTemp = Number(parameter); break;
       case "turnOnColorLight":
-      case "turnOffColorLight": status.colorLightPower = command === "turnOnColorLight" ? "on" : "off"; break;
+      case "turnOffColorLight":
+        status.colorLightPower = command === "turnOnColorLight" ? "on" : "off";
+        updateCeilingLightPower(status);
+        break;
       case "setColorLightBrightness": status.colorLightBrightness = Number(parameter); break;
       case "setColorLightRGB": status.colorLightRGB = parameter; break;
       case "setNightLightMode": status.nightStatus = parameter; break;
       case "setWindMode": status.mode = parameter; break;
       case "setOscillation": status.oscillation = parameter; break;
       case "setVerticalOscillation": status.verticalOscillation = parameter; break;
-      case "lock":
+      case "lock": status.lockState = "locked"; break;
       case "deadbolt":
-      case "unlock": status.lockState = command === "unlock" ? "unlocked" : "locked"; break;
-      case "setMode": status.mode = parameter?.mode ?? parameter; break;
+      case "unlock": status.lockState = "unlocked"; break;
+      case "mode":
+      case "setMode":
+        if (spec?.type === "enum" && !enumAccepts(spec, parameter)) {
+          return { success: false, error: "Invalid mode" };
+        }
+        if (declared.key === "smartRadiator" && parameter !== 2) lastHeatingMode = parameter;
+        if ("mode" in status) status.mode = parameter?.mode ?? parameter;
+        break;
+      case "addWaterForHumi":
+        status.workingStatus = "StandBy";
+        status.taskType = "fillWaterForHumi";
+        break;
+      case "selfClean": {
+        if (!enumAccepts(commandDefinition.parameter, parameter)) {
+          return { success: false, error: "Invalid cleaning mode" };
+        }
+        status.taskType = ({ 1: "deepWashing", 2: "drying", 3: "standBy", 4: "collectDust" } as Record<number, string>)[parameter];
+        status.workingStatus = parameter === 4 ? "InDustCollecting" : "StandBy";
+        break;
+      }
       case "childLock":
-      case "setChildLock": status.childLock = parameter; break;
+      case "setChildLock":
+        if (command === "childLock" && !enumAccepts(commandDefinition.parameter, parameter)) {
+          return { success: false, error: "Invalid child lock state" };
+        }
+        status.childLock = parameter;
+        break;
+      case "pictureTaking":
+      case "snapshots":
+      case "talk":
+        if (!enumAccepts(commandDefinition.parameter, parameter)) {
+          return { success: false, error: "Invalid feature state" };
+        }
+        break;
+      case "backHome":
+        if (parameter !== undefined && parameter !== "default") {
+          return { success: false, error: "Invalid return-home parameter" };
+        }
+        status.status = "Returning";
+        break;
+      case "customQuote": {
+        if (spec?.type !== "text" || typeof parameter !== "string"
+          || (spec.required && !parameter.trim()) || (spec.validate && !spec.validate(parameter))) {
+          return { success: false, error: "Invalid quote" };
+        }
+        break;
+      }
+      case "cancelCustom":
+        if (parameter !== undefined && parameter !== "default") {
+          return { success: false, error: "Invalid quote reset" };
+        }
+        break;
+      case "customPage": {
+        if (spec?.type !== "text" || typeof parameter !== "string"
+          || (parameter !== "" && !parameter.trim()) || !spec.validate?.(parameter)) {
+          return { success: false, error: "Invalid custom page" };
+        }
+        break;
+      }
+      case "setLightEffect": {
+        const effectId = parameter && typeof parameter === "object" ? parameter.effectId : undefined;
+        if (!parameter || typeof parameter !== "object" || Object.keys(parameter).length !== 1
+          || !enumAccepts(commandDefinition.parameter, effectId)) {
+          return { success: false, error: "Invalid light effect" };
+        }
+        break;
+      }
+      case "next":
+      case "previous": {
+        const index = mockArtFrameImageIndices[deviceId] ?? 0;
+        mockArtFrameImageIndices[deviceId] = command === "next" ? index + 1 : Math.max(0, index - 1);
+        status.imageUrl = `Mock image ${mockArtFrameImageIndices[deviceId] + 1}`;
+        break;
+      }
+      case "deleteImage":
+        if (!enumAccepts(commandDefinition.parameter, parameter)) {
+          return { success: false, error: "Invalid image deletion mode" };
+        }
+        break;
+      case "uploadImage": {
+        status.imageUrl = "Mock uploaded image";
+        break;
+      }
       case "setWindSpeed": status.fanSpeed = Number(parameter); break;
       case "start":
-      case "startClean": status.workingStatus = "cleaning"; break;
+      case "startClean":
+        status.workingStatus = "Clearing";
+        if ("taskType" in status) status.taskType = "cleanAll";
+        break;
+      case "dock":
+        status.workingStatus = "GotoChargeBase";
+        if ("taskType" in status) status.taskType = "backToCharge";
+        break;
       case "pause":
-      case "stop": status.moving = false; status.workingStatus = "paused"; break;
-      case "press": status.lastAction = "pressed"; break;
+      case "stop":
+        if ("moving" in status) status.moving = false;
+        if ("workingStatus" in status) status.workingStatus = "Paused";
+        if ("taskType" in status) status.taskType = "standBy";
+        break;
+      // The API has no status field for these settings. Only simulate acceptance.
+      case "changeParam": break;
+      case "PowLevel":
+      case "setVolume":
+      case "setManualModeTemperature":
+        if (spec?.type !== "range" || !Number.isInteger(parameter) || parameter < spec.min || parameter > spec.max) {
+          return { success: false, error: "Invalid setting" };
+        }
+        break;
+      case "createKey":
+      case "deleteKey": {
+        const error = keypadParameterError(command, parameter);
+        if (error) return { success: false, error };
+        break;
+      }
+      case "enableMotionDetection":
+      case "disableMotionDetection":
+        if (parameter !== undefined && parameter !== "default") {
+          return { success: false, error: "Invalid motion detection parameter" };
+        }
+        break;
+      case "press": break;
       default: return { success: false, error: "Unsupported demo command" };
     }
     return { success: true, data: successResponse({}) };

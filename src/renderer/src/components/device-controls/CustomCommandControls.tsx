@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
 import { useDeviceType } from "../../hooks/useDeviceType";
+import { getSensitiveCommandInput, optionFor, parseCommandJson } from "../../deviceDefinitions";
 import {
   COMMAND_TYPE_COMMAND,
   COMMAND_TYPE_CUSTOMIZE,
@@ -25,14 +26,69 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
   dense,
 }) => {
   const { t } = useTranslation();
-  const { isInfraredRemote } = useDeviceType(device);
+  const { definition, isInfraredRemote } = useDeviceType(device);
   const [customCommand, setCustomCommand] = useState("");
-  const [customParameter, setCustomParameter] = useState(DEFAULT_PARAMETER);
+  const [parameterInput, setParameterInput] = useState(DEFAULT_PARAMETER);
+  const [parameterError, setParameterError] = useState("");
   const [customCommandType, setCustomCommandType] = useState<CommandType>(
     COMMAND_TYPE_COMMAND
   );
 
   const maxControlWidth = dense ? 360 : 520;
+  const command = customCommand.trim();
+  const sensitiveInput = isInfraredRemote ? undefined : getSensitiveCommandInput(command);
+  const spec = sensitiveInput ?? definition?.commands?.find(item => item.command === command)?.parameter;
+  const stationText = spec?.type === "text" && (command === "customPage" || command === "customQuote");
+  // Switching from a quote to a single-line input must not send invisible line breaks.
+  const customParameter = stationText ? parameterInput : parameterInput.replace(/[\r\n]/g, "");
+
+  const handleSend = () => {
+    // An empty page is an explicit clear request. Other commands use the API default.
+    const clearPage = stationText && command === "customPage" && customParameter === "";
+    if (stationText && !clearPage && (!customParameter.trim() || (spec.validate && !spec.validate(customParameter)))) {
+      setParameterError(command === "customPage"
+        ? t("Use up to 300 bytes without line breaks. To clear the page, leave the parameter empty and confirm.")
+        : t("Enter a value before sending this command."));
+      return;
+    }
+    let parameter: unknown = clearPage ? "" : customParameter || DEFAULT_PARAMETER;
+    if (spec?.type === "text" && spec.parseAsJson) {
+      const parsed = parseCommandJson(command, spec, customParameter);
+      if (!parsed.valid) {
+        setParameterError(t(parsed.message));
+        return;
+      }
+      parameter = parsed.value;
+    } else if (spec?.type === "enum") {
+      const option = optionFor(command, spec, customParameter);
+      if (!option && ["deleteImage", "setLightEffect", "selfClean"].includes(command)) {
+        setParameterError(t("Enter one of {values}.").replace("{values}", spec.options.map(option => option.value).join(" / ")));
+        return;
+      }
+      if (option) parameter = spec.mapValue ? spec.mapValue(option.value) : option.value;
+    } else if (spec?.type === "range" && spec.parseAsJson) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(customParameter);
+      } catch {
+        parsed = undefined;
+      }
+      if (!spec.validateJson?.(parsed)) {
+        setParameterError(t("Enter a valid JSON command parameter."));
+        return;
+      }
+      parameter = parsed;
+    } else if (spec?.type === "range" && ["PowLevel", "setVolume", "setManualModeTemperature"].includes(command)) {
+      const number = Number(customParameter);
+      if (!/^\d+$/.test(customParameter.trim()) || number < spec.min || number > spec.max) {
+        setParameterError(t("Enter a value within the allowed range."));
+        return;
+      }
+      parameter = number;
+    }
+    setParameterError("");
+    sendCommand(command, parameter, isInfraredRemote ? customCommandType : undefined, !!sensitiveInput);
+  };
 
   return (
     <>
@@ -44,7 +100,10 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
           label={t("Command name")}
           size="small"
           value={customCommand}
-          onChange={(e) => setCustomCommand(e.target.value)}
+          onChange={(e) => {
+            setCustomCommand(e.target.value);
+            setParameterError("");
+          }}
           placeholder={
             isInfraredRemote ? t("e.g. customButtonName") : t("e.g. toggle, refresh")
           }
@@ -54,7 +113,13 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
           label={t("Parameter")}
           size="small"
           value={customParameter}
-          onChange={(e) => setCustomParameter(e.target.value)}
+          error={Boolean(parameterError)}
+          helperText={parameterError || undefined}
+          multiline={stationText}
+          onChange={(e) => {
+            setParameterInput(e.target.value);
+            setParameterError("");
+          }}
           placeholder={
             isInfraredRemote
               ? t("default or command-specific")
@@ -82,13 +147,7 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
           variant="outlined"
           size="small"
           disabled={!customCommand.trim() || controlsDisabled}
-          onClick={() =>
-            sendCommand(
-              customCommand.trim(),
-              customParameter || DEFAULT_PARAMETER,
-              isInfraredRemote ? customCommandType : undefined
-            )
-          }
+          onClick={handleSend}
         >
           {t("Send custom command")}
         </Button>

@@ -52,6 +52,10 @@ describe("DeviceDetailScreen confirmation preference", () => {
       </Provider>
     );
 
+    expect(screen.getByText(
+      "Cloud service is disabled for this device. Enable it in the SwitchBot app to view status."
+    )).toBeInTheDocument();
+
     const confirmationSwitch = screen.getByLabelText("Confirm on/off/press actions");
     expect(confirmationSwitch).toBeDisabled();
     expect(screen.getByRole("button", { name: "Turn On" })).toBeDisabled();
@@ -63,6 +67,31 @@ describe("DeviceDetailScreen confirmation preference", () => {
 
     expect(confirmationSwitch).toBeEnabled();
     expect(screen.getByRole("button", { name: "Turn On" })).toBeEnabled();
+  });
+
+  it("keeps the in-tab confirmation setting consistent on reopening when the browser blocks storage", async () => {
+    const previous = window.electronStore;
+    const { createMockElectronStore } = await import("../../mock/mockElectronStore");
+    window.electronStore = createMockElectronStore();
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("quota"); });
+    const store = makeStore();
+    const mount = () => render(<Provider store={store}>
+      <DeviceDetailScreen deviceId="bot-1" onBack={jest.fn()} />
+    </Provider>);
+    try {
+      const view = mount();
+      await act(async () => {});
+      const toggle = () => screen.getByLabelText("Confirm on/off/press actions");
+      await act(async () => { fireEvent.click(toggle()); });
+      expect(toggle()).toBeChecked();
+      expect(screen.getByText("Confirmation setting applies only to this tab.")).toBeInTheDocument();
+      view.unmount();
+      mount();
+      await act(async () => {});
+      expect(toggle()).toBeChecked();
+    } finally {
+      window.electronStore = previous;
+    }
   });
 
   it("keeps the last saved value and reports a failed preference write", async () => {

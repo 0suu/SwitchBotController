@@ -4,7 +4,9 @@
 
 - 「アプリ」の「状態」は状態取得対象、「操作」は操作パネルありを表します。API が提供する全操作の実機動作を保証するものではありません。
 - Commands と Status fields は公式仕様の項目です。共通の deviceId、deviceType、hubDeviceId を省略しています。製品名と API の型名は異なる場合があります。
-- デイリーステーション（Weather Station）は状態取得のみです。赤外線リモコンは remoteType 別に操作を選びます。未知の型も一覧に表示し、機種を推測しての自動照会は行いません。
+- 赤外線リモコンは remoteType 別に操作を選びます。未知の型も一覧に表示し、機種を推測しての自動照会は行いません。
+- [デイリーステーション](https://support.switch-bot.com/hc/ja/articles/46063757062935)は今日の一言とカスタムページを変更できます。ページの消去は確認後に空文字を送ります。
+- 電池残量が4段階で返る機種では範囲を表示します。Relay Switch 1 は電力計測非対応のため、API が返す固定のゼロを表示しません。
 
 ## Hubs, locks, blinds, and curtains
 
@@ -14,7 +16,7 @@
 | Hub 2 | Hub 2 | — | temperature, lightLevel, version, humidity | 状態 |
 | Hub 3 | Hub 3 | — | version, temperature, lightLevel, humidity, moveDetected, onlineStatus | 状態 |
 | Hub 4 | Hub 4 | — | version, temperature, lightLevel, humidity, moveDetected, onlineStatus | 状態 |
-| Hub/Hub Plus/Hub Mini/Hub 2/Hub 3 | — | — | — | 旧Hubは非表示 |
+| Hub/Hub Plus/Hub Mini | — | — | — | 旧Hubは非表示 |
 | Keypad | Keypad | createKey, deleteKey | — | 状態・操作 |
 | Keypad Touch | Keypad Touch | createKey, deleteKey | battery, version | 状態・操作 |
 | Keypad Vision | Keypad Vision | createKey, deleteKey | battery, version | 状態・操作 |
@@ -49,7 +51,7 @@
 | Presence Sensor | Presence Sensor | — | battery, version, lightLevel, detected | 状態 |
 | Water Leak Detector | Water Detector | — | battery, version, status | 状態 |
 | Home Climate Panel | Home Climate Panel | — | battery, version, temperature, humidity, moveDetected, brightness | 状態 |
-| Weather Station | WeatherStation | customQuote, cancelCustom, customPage | battery, version, temperature, humidity | 状態 |
+| Weather Station | WeatherStation | customQuote, cancelCustom, customPage | battery, version, temperature, humidity | 状態・操作 |
 
 ## Lights
 
@@ -63,7 +65,7 @@
 | RGBIC Neon Rope Light | RGBIC Neon Rope Light | turnOn, turnOff, toggle, setBrightness, setColor, setLightEffect | version, power, onlineStatus, brightness, color | 状態・操作 |
 | RGBIC Neon Wire Rope Light | RGBIC Neon Wire Rope Light | turnOn, turnOff, toggle, setBrightness, setColor, setLightEffect | version, power, onlineStatus, brightness, color, colorTemperature | 状態・操作 |
 | RGBICWW Floor Lamp | RGBICWW Floor Lamp | turnOn, turnOff, toggle, setBrightness, setColorTemperature, setColor, setLightEffect | version, power, onlineStatus, brightness, color, colorTemperature | 状態・操作 |
-| RGBICWW Strip Light | RGBICWW Strip Light | turnOn, turnOff, toggle, setBrightness, setColorTemperature, setColor, setLightEffect | version, power, onlineStatus, brightness, color, colorTemperature, onlineStatus | 状態・操作 |
+| RGBICWW Strip Light | RGBICWW Strip Light | turnOn, turnOff, toggle, setBrightness, setColorTemperature, setColor, setLightEffect | version, power, onlineStatus, brightness, color, colorTemperature | 状態・操作 |
 | Strip Light | Strip Light | turnOn, turnOff, toggle, setBrightness, setColor | power, version, brightness, color, onlineStatus | 状態・操作 |
 | Strip Light 3 | Strip Light 3 | turnOn, turnOff, toggle, setBrightness, setColor, setColorTemperature | version, power, onlineStatus, brightness, color, colorTemperature | 状態・操作 |
 | RGBICWW Light Bars | RGBICWW Light Bars | turnOff, turnOn, toggle, setBrightness, setColorTemperature, setColor, setBrightnessAndTemperature, setMusicColorMode, setMusicParamMode, setEffectColorMode, setEffectSpeedMode, setSegmentColorMode, setLightEffect | version, power, onlineStatus, brightness, color, colorTemperature | 状態・操作 |

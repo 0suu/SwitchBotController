@@ -73,6 +73,7 @@ export const CurtainControls: React.FC<DeviceControlProps> = ({
           <CommandSlider
             range={range}
             label={t("Curtain position")}
+            caption={t("Position 0 is fully open and 100 is fully closed.")}
             value={position}
             onChange={value => setDraft(current => ({ ...current, position: value }))}
             onCommit={value => sendCommand(COMMAND_SET_POSITION, value)}
