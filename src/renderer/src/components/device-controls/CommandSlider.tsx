@@ -10,6 +10,7 @@ export const rangeValue = (range: Range, value: number) =>
 interface CommandSliderProps {
   range: Range;
   label: string;
+  caption?: string;
   value: number;
   disabled: boolean;
   onChange: (value: number) => void;
@@ -17,12 +18,12 @@ interface CommandSliderProps {
   onCommit?: (parameter: unknown) => void;
 }
 
-export function CommandSlider({ range, label, value, disabled, onChange, onCommit }: CommandSliderProps) {
+export function CommandSlider({ range, label, caption, value, disabled, onChange, onCommit }: CommandSliderProps) {
   const { min, max, step = 1, displayFormatter, mapValue } = range;
   return (
     <>
       <Typography variant="caption" color="text.secondary">
-        {label} ({min}–{max}{range.unit})
+        {caption ?? `${label} (${min}–${max}${range.unit ?? ""})`}
       </Typography>
       <Slider
         size="small"

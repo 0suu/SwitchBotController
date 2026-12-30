@@ -3,16 +3,21 @@ import settings, {
   loadApiCredentials, clearApiCredentials, validateAndSaveApiCredentials,
   setPollingInterval, testApiCredentials, setTheme
 } from "../settingsSlice";
-import devices from "../deviceSlice";
-import scenes from "../sceneSlice";
+import devices, { fetchDevices, sendDeviceCommand } from "../deviceSlice";
+import scenes, { executeScene } from "../sceneSlice";
+import { createPreferencePersistenceMiddleware } from "../../store";
 
-const makeStore = () => configureStore({ reducer: { settings, devices, scenes } });
+const makeStore = () => configureStore({
+  reducer: { settings, devices, scenes },
+  middleware: defaults => defaults().concat(createPreferencePersistenceMiddleware()),
+});
 const bridge = window.switchBotBridge as jest.Mocked<typeof window.switchBotBridge>;
 const prefs = window.electronStore as jest.Mocked<typeof window.electronStore>;
 const saved = { token: "candidate", secret: "not-persisted-in-redux" };
 const reply = { success: true, data: { statusCode: 100, body: {
   deviceList: [{ deviceId: "meter", deviceType: "Meter" }], infraredRemoteList: []
 } } };
+type DeviceListReply = Awaited<ReturnType<typeof bridge.getDevices>>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -95,6 +100,64 @@ it("recovers after a transient error, without deleting credentials", async () =>
   expect(store.getState().settings).toMatchObject({ hasCredentials: true, isTokenValidated: false, validationMessage: "offline" });
   await store.dispatch(testApiCredentials());
   expect(store.getState().settings.isTokenValidated).toBe(true);
+});
+
+it("refreshes saved credentials without clearing in-flight command and scene failures", async () => {
+  const store = makeStore();
+  await store.dispatch(loadApiCredentials());
+  const command = { deviceId: "meter", command: "turnOn" };
+  const generation = store.getState().devices.sessionGeneration;
+  store.dispatch(sendDeviceCommand.pending("command-1", command));
+  store.dispatch(executeScene.pending("scene-1-request", "scene-1"));
+
+  bridge.getDevices.mockResolvedValueOnce({
+    success: true,
+    data: { statusCode: 100, body: {
+      deviceList: [{ deviceId: "meter", deviceName: "Updated meter", deviceType: "Meter" }],
+      infraredRemoteList: [],
+    } },
+  });
+  expect(await store.dispatch(testApiCredentials())).toBe(true);
+  expect(store.getState().devices.sessionGeneration).toBe(generation);
+  expect(store.getState().devices.devices[0].deviceName).toBe("Updated meter");
+  expect(store.getState().devices.commandSendingByDevice.meter).toBe(1);
+  expect(store.getState().scenes.executingById["scene-1"]).toBe(true);
+
+  store.dispatch(sendDeviceCommand.rejected(new Error("command offline"), "command-1", command));
+  store.dispatch(executeScene.rejected(new Error("scene offline"), "scene-1-request", "scene-1"));
+  expect(store.getState().devices.commandErrorByDevice.meter).toBe("command offline");
+  expect(store.getState().scenes.executionErrorById["scene-1"]).toBe("scene offline");
+});
+
+it("keeps a later ordinary device-list response when saved-credential validation finishes late", async () => {
+  const store = makeStore();
+  await store.dispatch(loadApiCredentials());
+  let resolveSaved!: (value: DeviceListReply) => void;
+  let resolveRefresh!: (value: DeviceListReply) => void;
+  bridge.getDevices
+    .mockImplementationOnce(() => new Promise(resolve => { resolveSaved = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+
+  const savedTest = store.dispatch(testApiCredentials());
+  const refresh = store.dispatch(fetchDevices());
+  resolveRefresh({
+    success: true,
+    data: { statusCode: 100, body: {
+      deviceList: [{ deviceId: "meter", deviceName: "Newer list", deviceType: "Meter" }],
+      infraredRemoteList: [],
+    } },
+  });
+  await refresh;
+  resolveSaved({
+    success: true,
+    data: { statusCode: 100, body: {
+      deviceList: [{ deviceId: "meter", deviceName: "Older test list", deviceType: "Meter" }],
+      infraredRemoteList: [],
+    } },
+  });
+  await savedTest;
+
+  expect(store.getState().devices.devices[0].deviceName).toBe("Newer list");
 });
 
 it("keeps legacy pins on failed migration and rejects invalid intervals", async () => {

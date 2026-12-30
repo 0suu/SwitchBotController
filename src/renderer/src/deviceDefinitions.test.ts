@@ -2,6 +2,7 @@ import {
   findRemoteDefinition,
   deviceDefinitions,
   findDeviceDefinition,
+  getCommandOptions,
   getStatusFieldsForDevice,
   officialDeviceTypes,
   shouldHideDevice,
@@ -9,6 +10,51 @@ import {
   supportsEnvironmentStatus,
   supportsOnOffConfirmation,
 } from "./deviceDefinitions";
+import { translate } from "./i18n";
+
+it("has Japanese labels for device operations, choices, instructions and readings", () => {
+  const missing = new Set<string>();
+  const check = (label?: string) => {
+    if (label && label !== "CO2" && translate("ja", label) === label) missing.add(label);
+  };
+  for (const device of deviceDefinitions) {
+    for (const command of device.commands ?? []) {
+      check(command.label);
+      check(command.description);
+      const spec = command.parameter;
+      if (spec?.type === "text") check(spec.helperText);
+      if (spec?.type === "enum") spec.options.forEach(item => check(item.label));
+      if (spec?.type === "range") spec.presets?.forEach(item => check(item.label));
+    }
+    for (const field of device.statusFields ?? []) {
+      check(field.label);
+      field.subFields?.forEach(item => check(item.label));
+    }
+  }
+  for (const type of ["air conditioner", "tv", "speaker", "dvd", "fan", "light", "others"]) {
+    findRemoteDefinition(type)?.buttons?.forEach(item => check(item.label));
+  }
+  expect([...missing]).toEqual([]);
+});
+
+it("localizes the documented cleaning and task states in Japanese", () => {
+  const fields = getStatusFieldsForDevice("Robot Vacuum Cleaner S10");
+  const states = {
+    workingStatus: ["StandBy", "Clearing", "Paused", "GotoChargeBase", "Charging", "ChargeDone", "Dormant",
+      "InTrouble", "InRemoteControl", "InDustCollecting"],
+    taskType: ["standBy", "explore", "cleanAll", "cleanArea", "cleanRoom", "fillWater", "deepWashing",
+      "backToCharge", "markingWaterBase", "drying", "collectDust", "remoteControl", "cleanWithExplorer",
+      "fillWaterForHumi", "markingHumi"],
+  };
+  for (const [key, codes] of Object.entries(states)) {
+    const field = fields.find(item => item.key === key);
+    for (const code of codes) {
+      const label = field?.formatter?.(code) ?? "";
+      expect(translate("ja", label)).toMatch(/[ぁ-んァ-ヶ一-龠]/);
+      expect(translate("en", label)).toBeTruthy();
+    }
+  }
+});
 
 const officialApiDeviceTypes = [
   "Bot",
@@ -116,6 +162,16 @@ const officialApiDeviceTypes = [
 ];
 
 describe("device definitions", () => {
+  it.each([
+    ["Robot Vacuum Cleaner S10", "モップ乾燥", "終了", undefined],
+    ["S20", "モップ乾燥", "終了", undefined],
+    ["Floor Cleaning Robot S30", "モップ乾燥開始", "モップ乾燥停止", "ゴミ収集"],
+  ] as const)("labels the self-clean commands for %s", (type, dry, stop, collectDust) => {
+    const options = getCommandOptions(type, "selfClean");
+    expect(options.map(({ value, label }) => [value, translate("ja", label)]))
+      .toEqual([[1, "モップ洗浄"], [2, dry], [3, stop], ...(collectDust ? [[4, collectDust]] : [])]);
+  });
+
   it.each(officialApiDeviceTypes)("recognizes the official deviceType %s exactly", (deviceType) => {
     expect(findDeviceDefinition(deviceType)).toBeDefined();
   });
@@ -254,7 +310,7 @@ describe("device definitions", () => {
     const hubMotion = getStatusFieldsForDevice("Hub 3").find((field) => field.key === "moveDetected");
     expect(humidifierWater?.formatter?.(undefined)).toBeUndefined();
     expect(hubMotion?.formatter?.(undefined)).toBeUndefined();
-    expect(hubMotion?.formatter?.(false)).toBe("Idle");
+    expect(hubMotion?.formatter?.(false)).toBe("Not detected");
   });
 
   it("keeps read-only devices visible while hiding only explicit types", () => {
@@ -269,6 +325,70 @@ describe("device definitions", () => {
     const aliases = Object.values(officialDeviceTypes).flatMap((types) => [...types]);
     expect(aliases.sort()).toEqual([...officialApiDeviceTypes].sort());
     expect(new Set(aliases).size).toBe(aliases.length);
+  });
+
+  it("uses documented AI Art Frame choices and status labels", () => {
+    for (const deviceType of ["AI Art Frame", "AI Art Frame 2"]) {
+      const definition = findDeviceDefinition(deviceType);
+      const deletion = definition?.commands?.find(command => command.command === "deleteImage");
+      expect(deletion).toMatchObject({ requiresConfirmation: true, sensitive: true, parameter: { type: "enum" } });
+      expect(deletion?.parameter?.type === "enum" && deletion.parameter.options.map(({ value }) => value))
+        .toEqual(["random", "newest", "oldest"]);
+      expect(deletion?.parameter?.type === "enum" && deletion.parameter.defaultValue).toBeUndefined();
+      const mode = getStatusFieldsForDevice(deviceType).find(field => field.key === "displayMode");
+      expect(mode?.formatter?.(0)).toBe("Static image");
+      expect(mode?.formatter?.(1)).toBe("Slideshow");
+      expect(mode?.formatter?.(2)).toBe("2");
+      const upload = definition?.commands?.find(command => command.command === "uploadImage");
+      expect(upload?.parameter).toMatchObject({ type: "text", parseAsJson: true, placeholder: expect.stringContaining('"imageUrl"') });
+      expect(upload?.parameter?.type === "text" && upload.parameter.helperText)
+        .toContain("exactly one of imageUrl or imageBase64");
+    }
+  });
+
+  it("maps KATA's documented mode, status, service, and on/off API values", () => {
+    const definition = findDeviceDefinition("Kata Friends");
+    const command = (name: string) => definition?.commands?.find(item => item.command === name);
+    const mode = command("mode")?.parameter;
+    expect(mode?.type === "enum" && mode.options.map(({ value }) => value)).toEqual(["Normal", "Standby", "Sleep"]);
+    for (const name of ["childLock", "pictureTaking", "snapshots", "talk"]) {
+      const parameter = command(name)?.parameter;
+      expect(parameter?.type === "enum" && parameter.options.map(({ value }) => value)).toEqual(["on", "off"]);
+    }
+    const fields = new Map(getStatusFieldsForDevice("Kata Friends").map(field => [field.key, field]));
+    expect(fields.get("mode")?.formatter?.("Standby")).toBe("Kata wait mode");
+    expect(fields.get("status")?.formatter?.("Welcoming Home")).toBe("Kata welcoming home");
+    expect(fields.get("hospitalized")?.label).toBe("Service status");
+    expect([0, 1, 2, 3].map(value => fields.get("hospitalized")?.formatter?.(value)))
+      .toEqual(["Kata service normal", "Kata service repair", "Kata service maintenance", "Kata service cleaning"]);
+    expect(fields.get("status")?.formatter?.("Unknown status")).toBe("Unknown status");
+  });
+
+  it("shows MindClip recording and transfer states without implying completion", () => {
+    const fields = new Map(getStatusFieldsForDevice("AI MindClip").map(field => [field.key, field]));
+    expect(fields.get("chargingStatus")?.formatter?.(0)).toBe("Not charging");
+    expect(fields.get("recordingStatus")?.formatter?.(0)).toBe("Not recording");
+    expect(fields.get("uploadStatus")?.formatter?.(0)).toBe("Not uploaded");
+    expect(fields.get("uploadStatus")?.formatter?.(1)).toBe("Uploading");
+    expect(fields.get("hasUntransferredFiles")?.formatter?.(true)).toBe("Untransferred recordings available");
+    expect(fields.get("hasUntransferredFiles")?.formatter?.(false)).toBe("No untransferred recordings");
+  });
+
+  it("keeps Daily Station custom text private and enforces the official page text constraints", () => {
+    const definition = findDeviceDefinition("WeatherStation");
+    expect(definition?.commands?.map(command => command.command)).toEqual(["customQuote", "cancelCustom", "customPage", "customPage"]);
+    expect(definition?.commands?.map(command => command.id ?? command.command))
+      .toEqual(["customQuote", "cancelCustom", "setCustomPage", "clearCustomPage"]);
+    const quote = definition?.commands?.find(command => command.command === "customQuote");
+    const page = definition?.commands?.find(command => command.command === "customPage" && command.fixedParameter === undefined);
+    const clear = definition?.commands?.find(command => command.command === "customPage" && command.fixedParameter === "");
+    expect(quote).toMatchObject({ sensitive: true, parameter: { type: "text", required: true } });
+    expect(page).toMatchObject({ sensitive: true, parameter: { type: "text", required: true } });
+    expect(clear).toMatchObject({ sensitive: true, requiresConfirmation: true, fixedParameter: "" });
+    if (page?.parameter?.type !== "text") throw Error("Missing custom page input");
+    expect(page.parameter.validate?.("🧡".repeat(75))).toBe(true);
+    expect(page.parameter.validate?.("🧡".repeat(76))).toBe(false);
+    expect(page.parameter.validate?.("line 1\nline 2")).toBe(false);
   });
 });
 
@@ -308,4 +428,21 @@ it.each([
   if (spec?.type !== "text") throw Error("Missing parameter");
   for (const value of valid) expect(spec.validate?.(value)).toBe(true);
   for (const value of invalid) expect(spec.validate?.(value)).toBe(false);
+});
+
+it("formats numeric strings on both 2PM channels and rejects impossible environment readings", () => {
+  const format = (model: string, key: string, value: unknown) =>
+    getStatusFieldsForDevice(model).find(field => field.key === key)!.formatter!(value);
+  for (const key of ["switch1Power", "switch2Power"]) {
+    expect(format("Relay Switch 2PM", key, "0")).toBe("0.0 W");
+    expect(format("Relay Switch 2PM", key, "12.5")).toBe("12.5 W");
+    expect(format("Relay Switch 2PM", key, "  ")).toBeUndefined();
+    expect(format("Relay Switch 2PM", key, "n/a")).toBeUndefined();
+  }
+  expect(format("Meter", "humidity", "0")).toBe("0%");
+  expect(format("Meter", "humidity", 100)).toBe("100%");
+  expect(format("Meter", "humidity", -1)).toBe("—");
+  expect(format("Meter", "humidity", "101")).toBe("—");
+  expect(format("MeterPro(CO2)", "CO2", "0")).toBe("0 ppm");
+  expect(format("MeterPro(CO2)", "CO2", -1)).toBeUndefined();
 });

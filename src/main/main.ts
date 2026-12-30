@@ -79,16 +79,39 @@ const schema = {
 
 const rendererDir = path.join(app.getAppPath(), "dist_renderer");
 const useDevServer = !app.isPackaged && process.env.NODE_ENV === "development";
-const demo = useDevServer
-  ? process.env.VITE_APP_MODE === "mock"
-  : fs.existsSync(path.join(rendererDir, "demo.flag"));
+function isDemoRenderer() {
+  const file = useDevServer ? path.join(app.getAppPath(), "build", "dev-app-mode") : path.join(rendererDir, "app-mode");
+  try {
+    let mode = fs.readFileSync(file, "utf8");
+    if (useDevServer) {
+      const dev = JSON.parse(mode);
+      if (!Number.isSafeInteger(dev.pid) || dev.pid <= 0) throw new Error("Invalid Vite process");
+      // Signal 0 only checks that the Vite process which wrote this marker is still running.
+      process.kill(dev.pid, 0);
+      mode = dev.mode;
+    }
+    if (mode === "mock") return true;
+    if (mode === "desktop" && (!useDevServer || process.env.VITE_APP_MODE !== "mock")) return false;
+  } catch {
+    // Do not fall back to a real profile if the renderer bundle is incomplete.
+  }
+  dialog.showErrorBox("SwitchBot Controller", "Cannot determine the app mode. Rebuild or reinstall the app.");
+  process.exit(1);
+}
+
+const demo = isDemoRenderer();
 
 // Separate Chromium storage and the single-instance lock as well as app preferences.
 if (demo) {
   const profile = path.join(app.getPath("userData"), "demo");
-  fs.mkdirSync(profile, { recursive: true });
-  app.setPath("userData", profile);
-  app.setPath("sessionData", profile);
+  try {
+    fs.mkdirSync(profile, { recursive: true });
+    app.setPath("userData", profile);
+    app.setPath("sessionData", profile);
+  } catch {
+    dialog.showErrorBox("SwitchBot Controller", "Cannot open the demo profile. Check the app data folder permissions.");
+    process.exit(1);
+  }
 }
 
 function openSettings() {

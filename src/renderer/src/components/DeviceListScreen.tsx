@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
@@ -61,6 +61,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const error = useSelector(selectDevicesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const apiTokenSet = useSelector(selectHasCredentials);
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -189,15 +190,26 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
     return next;
   };
 
+  const trackButtonDrag = (event: React.MouseEvent) => {
+    const start = press.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
+      start.moved = true;
+    }
+  };
+
   const handleDragStart = (id: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    // A selected text drag starts on the input and bubbles up to the card.
+    if (event.target !== event.currentTarget) return;
+    if (press.current) press.current.moved = true;
     setDraggingId(id);
     setDragOverId(null);
     event.dataTransfer.effectAllowed = "move";
   };
 
   const handleDragOver = (overId: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    if (!draggingId) return;
     event.preventDefault();
-    if (!draggingId || draggingId === overId) return;
+    if (draggingId === overId) return;
 
     // Only track hover state, don't update the list during drag
     setDragOverId((current) => (current === overId ? current : overId));
@@ -208,13 +220,9 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   };
 
   const handleDrop = (overId: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    if (!draggingId) return;
     event.preventDefault();
-
-    if (draggingId && overId && draggingId !== overId) {
-      // Update the list only once on drop
-      setReorderList((prev) => moveIdInList(prev, draggingId, overId));
-    }
-
+    setReorderList((prev) => moveIdInList(prev, draggingId, overId));
     setDraggingId(null);
     setDragOverId(null);
   };
@@ -269,14 +277,9 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   return (
     <Container maxWidth="xl" sx={{ mt: 2 }}>
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 3 }}>
-        <Box>
-          <Typography variant="h4" component="h1" fontWeight="bold" gutterBottom>
-            {t("Device List")}
-          </Typography>
-          <Typography variant="body1" color="text.secondary">
-            {t("Manage and control your SwitchBot devices")}
-          </Typography>
-        </Box>
+        <Typography variant="h4" component="h1" fontWeight="bold">
+          {t("Device List")}
+        </Typography>
         <Box sx={{ display: "flex", gap: 1 }}>
           <Button
             variant={isReorderMode ? "contained" : "outlined"}
@@ -324,7 +327,29 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
         initial="hidden"
         animate="visible"
       >
-        <Box sx={gridSx}>
+        <Box
+          sx={gridSx}
+          onMouseDownCapture={event => {
+            press.current = isReorderMode && event.currentTarget.contains(event.target as Node)
+              && (event.target as Element).closest("button")
+              ? { x: event.clientX, y: event.clientY, moved: false } : null;
+          }}
+          onMouseMoveCapture={event => {
+            // Chromium may issue a click without a native drag when a press returns to the button.
+            if (event.buttons === 1) trackButtonDrag(event);
+          }}
+          onMouseUpCapture={trackButtonDrag}
+          onMouseLeave={() => {
+            if (press.current) press.current.moved = true;
+          }}
+          onClickCapture={event => {
+            if (isReorderMode && event.detail > 0 && press.current?.moved) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            press.current = null;
+          }}
+        >
           <AnimatePresence>
             {(isReorderMode
               ? reorderList
@@ -357,6 +382,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
                         position: "absolute",
                         top: 8,
                         right: 8,
+                        zIndex: 1,
                         bgcolor: "background.paper",
                         boxShadow: 1,
                         pointerEvents: "none",

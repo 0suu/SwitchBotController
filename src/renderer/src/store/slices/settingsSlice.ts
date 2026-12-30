@@ -3,11 +3,12 @@ import type { RootState, AppDispatch } from "../store";
 import { deviceListFrom, switchBotApi } from "../../../../api/apiClient";
 import { isMockMode } from "../../../../appMode";
 import { isValidPollingInterval as validInterval } from "../../devicePolling";
-import { sessionChanged } from "../session";
+import { sessionChanged, sessionRefreshed } from "../session";
 
 export interface SettingsState {
   hasCredentials: boolean;
   incompleteCredentials: boolean;
+  unsavedPreferences: "failed" | "retrying" | null;
   isTokenValidated: boolean;
   authBusy: boolean;
   initialized: boolean;
@@ -22,6 +23,7 @@ export interface SettingsState {
 const initialState: SettingsState = {
   hasCredentials: isMockMode,
   incompleteCredentials: false,
+  unsavedPreferences: null,
   isTokenValidated: false,
   authBusy: false,
   initialized: false,
@@ -59,6 +61,9 @@ const settingsSlice = createSlice({
     setPinnedEnvironmentDeviceIds(state, { payload }: PayloadAction<string[]>) {
       state.pinnedEnvironmentDeviceIds = payload;
     },
+    setUnsavedPreferences(state, { payload }: PayloadAction<SettingsState["unsavedPreferences"]>) {
+      state.unsavedPreferences = payload;
+    },
   },
   extraReducers: builder => {
     builder.addCase(sessionChanged, (state, { payload }) => {
@@ -66,11 +71,15 @@ const settingsSlice = createSlice({
       state.hasCredentials = !!payload;
       state.incompleteCredentials = false;
     });
+    builder.addCase(sessionRefreshed, state => {
+      state.isTokenValidated = true;
+      state.hasCredentials = true;
+    });
   },
 });
 
 const { started, restored, finished } = settingsSlice.actions;
-export const { setLanguage, setTheme, setPollingInterval, setPinnedEnvironmentDeviceIds } = settingsSlice.actions;
+export const { setLanguage, setTheme, setPollingInterval, setPinnedEnvironmentDeviceIds, setUnsavedPreferences } = settingsSlice.actions;
 
 // Only user edits generate writes. Restore and migration never call these actions.
 export function preferenceChange(action: unknown): [string, unknown] | undefined {
@@ -108,6 +117,7 @@ type AuthOperation = "load" | "retry" | "clear" | { token: string; secret: strin
 const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch, getState: () => RootState) => {
   const current = getState().settings;
   if (current.authBusy || (operation === "load" && current.initialized)) return false;
+  const deviceListRevision = getState().devices.deviceListRevision;
   dispatch(started());
   try {
     if (operation === "load") {
@@ -134,7 +144,8 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     const list = typeof operation === "object" && !isMockMode
       ? deviceListFrom(await window.switchBotBridge.validateCredentials(operation))
       : await switchBotApi.getDevices();
-    dispatch(sessionChanged(list));
+    if (operation === "retry") dispatch(sessionRefreshed({ ...list, deviceListRevision }));
+    else dispatch(sessionChanged(list));
     dispatch(finished({ message: isMockMode ? "Demo mode" : "Credentials validated" }));
     return true;
   } catch (error) {

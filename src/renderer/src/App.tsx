@@ -19,7 +19,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { ScenesScreen } from "./components/ScenesScreen";
 import { HideOnScroll } from "./components/HideOnScroll";
 import { EnvironmentStatusBar } from "./components/EnvironmentStatusBar";
-import { AppDispatch, RootState } from "./store/store";
+import { AppDispatch, retryFailedPreferenceSaves, RootState } from "./store/store";
 import { createAppTheme } from "./theme";
 import {
   loadApiCredentials,
@@ -50,7 +50,7 @@ function App() {
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
 
   const isTokenValid = useSelector(selectIsTokenValidated);
-  const { initialized, validationMessage, validationError, hasCredentials, authBusy, language } = useSelector((state: RootState) => state.settings);
+  const { initialized, validationMessage, validationError, hasCredentials, authBusy, language, unsavedPreferences } = useSelector((state: RootState) => state.settings);
   const pollingIntervalSetting = useSelector(selectPollingInterval); // In seconds
   const statusDeviceCount = useSelector(selectPollingDeviceCount);
   const effectivePollingInterval = getEffectivePollingIntervalSeconds(pollingIntervalSetting, statusDeviceCount);
@@ -171,12 +171,12 @@ function App() {
       <CssBaseline />
       <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh", bgcolor: "background.default" }}>
         <HideOnScroll>
-          <AppBar position="fixed" color="default" elevation={0}>
-            <Toolbar sx={{ flexWrap: { xs: "wrap", md: "nowrap" }, py: { xs: 1, md: 0 }, gap: 1 }}>
+          <AppBar position="sticky" color="default" elevation={0}>
+            <Toolbar sx={{ flexWrap: "wrap", py: { xs: 1, md: 0 }, gap: 1 }}>
               <Typography variant="h6" component="div" noWrap sx={{ fontWeight: "bold", letterSpacing: -0.5, fontSize: { xs: 16, md: 20 } }}>
                 {t("App Title")}
               </Typography>
-              <Box sx={{ flex: "1 1 0", minWidth: 0, display: "flex", justifyContent: "center" }}>
+              <Box sx={{ flex: { xs: "1 1 max-content", md: "1 1 0" }, maxWidth: "100%", minWidth: 0, display: "flex", justifyContent: "center" }}>
                 <EnvironmentStatusBar />
               </Box>
               <Box sx={{ display: "flex", gap: 1, width: { xs: "100%", md: "auto" }, justifyContent: "center" }}>
@@ -208,7 +208,6 @@ function App() {
             </Toolbar>
           </AppBar>
         </HideOnScroll>
-        <Toolbar sx={{ minHeight: { xs: 100, md: 64 } }} />
         <Container component="main" maxWidth="lg" sx={{ flexGrow: 1, py: { xs: 2, md: 4 } }}>
           {isMockMode && <Alert severity="info" sx={{ mb: 2 }}>{t("Demo only")}</Alert>}
           {!initialized || (authBusy && !isTokenValid && currentView !== "settings") ? <LinearProgress /> :
@@ -218,6 +217,24 @@ function App() {
                 : <Button onClick={() => navigateTo("settings")}>{t("Open settings")}</Button>}>
                 {t(validationMessage)}
               </Alert> : renderView()}
+          {unsavedPreferences && (
+            <Alert
+              severity="warning"
+              sx={{ position: "sticky", bottom: 0, zIndex: 1, mt: 2 }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  disabled={unsavedPreferences === "retrying"}
+                  onClick={() => dispatch(retryFailedPreferenceSaves())}
+                >
+                  {t(unsavedPreferences === "retrying" ? "Saving…" : "Retry save")}
+                </Button>
+              }
+            >
+              {t("Some settings could not be saved. They are active for this session only.")}
+            </Alert>
+          )}
         </Container>
       </Box>
 

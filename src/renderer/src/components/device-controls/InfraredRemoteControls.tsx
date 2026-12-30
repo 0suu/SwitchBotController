@@ -2,7 +2,7 @@ import React from "react";
 import { Box, Button, MenuItem, Slider, Stack, TextField, Typography } from "@mui/material";
 import { useTranslation } from "../../useTranslation";
 import { DeviceControlProps } from "./DeviceControls.types";
-import { SectionLabel, clamp } from "./utils";
+import { DraftLoadWarning, SectionLabel, clamp } from "./utils";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
 import { CustomCommandControls } from "./CustomCommandControls";
@@ -19,7 +19,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
     remote,
   } = useDeviceType(device);
 
-  const [draft, setDraft] = usePersistedDeviceControlState(
+  const [draft, setDraft, restore] = usePersistedDeviceControlState(
     device.deviceId,
     "infraredRemote",
     {
@@ -53,6 +53,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
         }
         dense={dense}
       />
+      {restore.failed && <DraftLoadWarning />}
 
       {remote?.power !== false && (
         <Box sx={buttonGridSx}>
@@ -111,7 +112,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
             >
               <MenuItem value="1">{t("Auto")}</MenuItem>
               <MenuItem value="2">{t("Cool")}</MenuItem>
-              <MenuItem value="3">{t("Dry")}</MenuItem>
+              <MenuItem value="3">{t("AC dry mode")}</MenuItem>
               <MenuItem value="4">{t("Fan")}</MenuItem>
               <MenuItem value="5">{t("Heat")}</MenuItem>
             </TextField>
@@ -156,7 +157,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
                 `${acTemperature},${acMode},${acFanSpeed},${acPower}`
               )
             }
-            disabled={controlsDisabled}
+            disabled={controlsDisabled || restore.loading}
             fullWidth
             sx={{ alignSelf: "flex-start", maxWidth: maxControlWidth }}
           >
@@ -193,7 +194,7 @@ export const InfraredRemoteControls: React.FC<DeviceControlProps> = (props) => {
           <Button
             size="small"
             variant="outlined"
-            disabled={controlsDisabled || !tvChannel.trim()}
+            disabled={controlsDisabled || restore.loading || !tvChannel.trim()}
             onClick={() => sendCommand("SetChannel", tvChannel.trim())}
             sx={{ alignSelf: "flex-start" }}
           >

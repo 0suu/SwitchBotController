@@ -4,7 +4,8 @@ import { contextBridge, ipcRenderer } from "electron";
 // Define the API structure that will be exposed to the renderer
 export interface ElectronStoreAPI {
   get: (key: string) => Promise<any>;
-  set: (key: string, value: any) => Promise<{success: boolean, error?: string}>;
+  isMemoryOnly?: (key: string) => boolean;
+  set: (key: string, value: any) => Promise<{success: boolean, error?: string, memoryOnly?: boolean}>;
   delete: (key: string) => Promise<{success: boolean, error?: string}>;
   getAll: () => Promise<Record<string, any> | undefined>;
 }

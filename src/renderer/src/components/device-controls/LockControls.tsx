@@ -53,6 +53,7 @@ export const LockControls: React.FC<DeviceControlProps> = ({
             variant="outlined"
             onClick={() => sendCommand("deadbolt")}
             disabled={controlsDisabled}
+            sx={{ gridColumn: dense ? "1 / -1" : "auto" }}
             fullWidth
           >
             {t("Deadbolt")}

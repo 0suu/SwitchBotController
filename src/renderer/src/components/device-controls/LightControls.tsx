@@ -13,7 +13,7 @@ import { DeviceControlProps } from "./DeviceControls.types";
 import { getCommandRange } from "../../deviceDefinitions";
 import { LightColorInput } from "./LightColorInput";
 import { CommandSlider, rangeValue } from "./CommandSlider";
-import { SectionLabel } from "./utils";
+import { DraftLoadWarning, SectionLabel } from "./utils";
 import { hexToRgbParameter } from "../../utils/color";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePersistedDeviceControlState } from "../../hooks/usePersistedDeviceControlState";
@@ -60,7 +60,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   const temperatureRange = isRgbLighting ? undefined : getCommandRange(device.deviceType, COMMAND_SET_COLOR_TEMPERATURE);
   const isTokenValid = useSelector(selectIsTokenValidated);
 
-  const [draft, setDraft] = usePersistedDeviceControlState(device.deviceId, "light", {
+  const [draft, setDraft, restore] = usePersistedDeviceControlState(device.deviceId, "light", {
     brightness: brightnessRange?.defaultValue ?? brightnessRange?.min ?? 0,
     colorTemp: temperatureRange?.defaultValue ?? temperatureRange?.min ?? 0,
     color: "#ffffff",
@@ -170,6 +170,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
   return (
     <>
       <SectionLabel label={t("Lighting")} dense={dense} />
+      {restore.failed && <DraftLoadWarning />}
       <Box sx={buttonGridSx}>
         <Button
           size="small"
@@ -184,7 +185,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
             }
             sendCommand(COMMAND_TURN_ON);
           }}
-          disabled={controlsDisabled}
+          disabled={controlsDisabled || (isCeilingLight && !!brightnessRange && restore.loading)}
           fullWidth
         >
           {t("On")}
@@ -240,7 +241,7 @@ export const LightControls: React.FC<DeviceControlProps> = ({
         <LightColorInput
           value={color}
           dense={dense}
-          disabled={controlsDisabled}
+          disabled={controlsDisabled || restore.loading}
           error={rgb ? undefined : t("Enter a color in #RRGGBB format")}
           onChange={value => setDraft(current => ({ ...current, color: value }))}
           onApply={() => { if (rgb) sendCommand(COMMAND_SET_COLOR, rgb); }}

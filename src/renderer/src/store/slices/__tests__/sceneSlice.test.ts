@@ -1,7 +1,8 @@
 // src/renderer/src/store/slices/__tests__/sceneSlice.test.ts
 import { configureStore } from "@reduxjs/toolkit";
 import settings from "../settingsSlice";
-import { sessionChanged } from "../../session";
+import { sessionChanged, sessionRefreshed } from "../../session";
+import { isDraft } from "immer";
 import scenesReducer, {
   fetchScenes,
   executeScene,
@@ -10,7 +11,6 @@ import scenesReducer, {
   setSceneOrder,
   ScenesState,
 } from '../sceneSlice';
-import { isDraft } from "immer";
 
 describe('sceneSlice reducers', () => {
   const initialState: ScenesState = {
@@ -34,19 +34,11 @@ describe('sceneSlice reducers', () => {
   });
 
   it('should handle setNightLightSceneForDevice to assign a scene', () => {
-    const setSpy = window.electronStore.set as jest.Mock;
-    setSpy.mockClear();
     const actual = scenesReducer(
       initialState,
       setNightLightSceneForDevice({ deviceId: 'device-123', sceneId: 'scene-456' })
     );
     expect(actual.nightLightSceneMap['device-123']).toEqual('scene-456');
-    expect(setSpy).toHaveBeenCalledWith(
-      'nightLightSceneAssignments',
-      expect.objectContaining({ 'device-123': 'scene-456' })
-    );
-    const persistedMap = setSpy.mock.calls[setSpy.mock.calls.length - 1]?.[1];
-    expect(isDraft(persistedMap)).toBe(false);
   });
 
   it('should handle setNightLightSceneForDevice to clear a scene assignment', () => {
@@ -62,13 +54,10 @@ describe('sceneSlice reducers', () => {
   });
 
   it('should handle setSceneOrder', () => {
-    const setSpy = window.electronStore.set as jest.Mock;
-    setSpy.mockClear();
     const sceneOrder = ['scene-1', 'scene-2', 'scene-3'];
     const actual = scenesReducer(initialState, setSceneOrder(sceneOrder));
     expect(actual.sceneOrder).toEqual(sceneOrder);
     expect(actual.sceneOrderLoaded).toBe(true);
-    expect(setSpy).toHaveBeenCalledWith('sceneOrder', sceneOrder);
   });
 
   it('should preserve night light scene assignments when clearing scenes state', () => {
@@ -157,4 +146,21 @@ it("ignores scene responses and execution notices from a previous account", asyn
   await Promise.all([loading, executing, duplicate]);
   expect(bridge.executeScene).toHaveBeenCalledTimes(1);
   expect(store.getState().scenes).toMatchObject({ scenes: [], lastExecutedSceneId: null, executingById: {} });
+});
+
+it("preserves scene execution state and accepts its result after saved credentials are rechecked", () => {
+  let state = scenesReducer(undefined, executeScene.pending("execution", "scene-1"));
+  const generation = state.sessionGeneration;
+  state = scenesReducer(state, sessionRefreshed({ deviceList: [], infraredRemoteList: [], deviceListRevision: 0 }));
+  expect(state.sessionGeneration).toBe(generation);
+  expect(state.executingById).toEqual({ "scene-1": true });
+
+  state = scenesReducer(state, executeScene.rejected(
+    new Error("offline"),
+    "execution",
+    "scene-1",
+    { sceneId: "scene-1", error: "offline", sessionGeneration: generation }
+  ));
+  expect(state.executingById).toEqual({});
+  expect(state.executionErrorById["scene-1"]).toBe("offline");
 });

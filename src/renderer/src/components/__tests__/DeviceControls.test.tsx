@@ -89,6 +89,312 @@ describe("DeviceControls", () => {
     });
   });
 
+  it.each([
+    ["AI Art Frame", "random", "Delete a random image", "Confirm random image deletion"],
+    ["AI Art Frame", "newest", "Delete the newest image", "Confirm newest image deletion"],
+    ["AI Art Frame", "oldest", "Delete the oldest image", "Confirm oldest image deletion"],
+    ["AI Art Frame 2", "random", "Delete a random image", "Confirm random image deletion"],
+    ["AI Art Frame 2", "newest", "Delete the newest image", "Confirm newest image deletion"],
+    ["AI Art Frame 2", "oldest", "Delete the oldest image", "Confirm oldest image deletion"],
+  ])("shows the deletion scope and sends the documented %s parameter %s only after confirmation", async (deviceType, parameter, optionLabel, confirmation) => {
+    const frame = { ...mockDevice, deviceType };
+    await act(async () => { render(controls(createTestStore(), frame)); });
+    const select = screen.getByRole("combobox", { name: "Delete Image" });
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByRole("option", { name: optionLabel }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Image" }));
+
+    expect(screen.getByText(`${frame.deviceName}: ${confirmation}`)).toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await commandPromise;
+    });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith({
+      deviceId: frame.deviceId,
+      command: "deleteImage",
+      parameter,
+      commandType: COMMAND_TYPE_COMMAND,
+    });
+  });
+
+  it("keeps the Daily Station custom-page clear value empty through confirmation", async () => {
+    const station = { ...mockDevice, deviceType: "WeatherStation" };
+    await act(async () => { render(controls(createTestStore(), station)); });
+    fireEvent.click(screen.getByRole("button", { name: "Clear custom page" }));
+    expect(screen.getByText(`${station.deviceName}: Confirm custom page deletion`)).toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear custom page" }));
+    expect(screen.getByText(`${station.deviceName}: Confirm custom page deletion`)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await commandPromise;
+    });
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith({
+      deviceId: station.deviceId,
+      command: "customPage",
+      parameter: "",
+      commandType: COMMAND_TYPE_COMMAND,
+    });
+  });
+
+  it.each(["WeatherStation", "Unknown device"])("confirms and preserves an empty custom page for %s", async deviceType => {
+    const station = { ...mockDevice, deviceType };
+    await act(async () => { render(controls(createTestStore(), station)); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), {
+      target: { value: "customPage" },
+    });
+    const parameter = screen.getByRole("textbox", { name: "Parameter" });
+    expect(parameter.tagName).toBe("TEXTAREA");
+    fireEvent.change(parameter, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(screen.getByText(/leave the parameter empty and confirm/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+
+    for (const value of ["Line one\nLine two", "A\u2028B", "A\u2029B"]) {
+      fireEvent.change(parameter, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+      expect(parameter).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(/leave the parameter empty and confirm/)).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    }
+
+    fireEvent.change(parameter, { target: { value: "First draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+
+    expect(screen.getByText(`${station.deviceName}: Set custom page`)).toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+
+    fireEvent.change(parameter, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(screen.getByText(`${station.deviceName}: Confirm custom page deletion`)).toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await commandPromise;
+    });
+
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith({
+      deviceId: station.deviceId,
+      command: "customPage",
+      parameter: "",
+      commandType: COMMAND_TYPE_COMMAND,
+    });
+  });
+
+  it.each([
+    ["WeatherStation", "customQuote", "cancelCustom"],
+    ["Kata Friends", "mode", "backHome"],
+  ])("does not reuse previous input on parameterless %s commands", async (deviceType, from, to) => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
+    const name = screen.getByRole("textbox", { name: "Command name" });
+    fireEvent.change(name, { target: { value: from } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value: "previous" } });
+    fireEvent.change(name, { target: { value: to } });
+    expect(screen.getByRole("textbox", { name: "Parameter" })).toBeDisabled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send custom command" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: to, parameter: DEFAULT_PARAMETER }));
+  });
+
+  it.each(["customQuote", "customPage"])("does not substitute default for a blank %s on a station", async name => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "WeatherStation" })); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: name } });
+    const input = screen.getByRole("textbox", { name: "Parameter" });
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "default" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: name, parameter: "default" }));
+  });
+
+  it.each(["customQuote", "customPage"])("preserves line breaks entered in %s when sending a quote", async initial => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "WeatherStation" })); });
+    const command = screen.getByRole("textbox", { name: "Command name" });
+    const value = "First line\nSecond line";
+    fireEvent.change(command, { target: { value: initial } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value } });
+    fireEvent.change(command, { target: { value: "customQuote" } });
+    expect(screen.getByRole("textbox", { name: "Parameter" })).toHaveValue(value);
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: "customQuote", parameter: value }));
+  });
+
+  it.each([
+    ["Air Purifier PM2.5", "setMode", '{"mode":3}', { mode: 3 }],
+    ["RGBICWW Strip Light", "setLightEffect", '{"effectId":22}', { effectId: 22 }],
+    ["RGBICWW Strip Light", "setLightEffect", "0", { effectId: 0 }],
+    ["Robot Vacuum Cleaner S30", "selfClean", "4", 4],
+    ["Robot Vacuum Cleaner S10", "selfClean", "3", 3],
+    ["Robot Vacuum Cleaner S30", "setVolume", "0", 0],
+    ["Robot Vacuum Cleaner S1", "PowLevel", "3", 3],
+    ["Smart Radiator Thermostat", "setManualModeTemperature", "21", 21],
+    ["Smart Radiator Thermostat", "setMode", "0", 0],
+    ["RGBICWW Strip Light", "setColor", "#123456", "18:52:86"],
+    ["RGBICWW Strip Light", "setColor", "0:255:0", "0:255:0"],
+    ["Humidifier", "setMode", "101", "101"],
+    ["Humidifier", "setMode", "auto", "auto"],
+    ["Humidifier", "setMode", "55", 55],
+    ["Roller Shade", "setPosition", "37", 37],
+    ["Relay Switch 2PM", "setPosition", "37", 37],
+    ["Curtain", "setPosition", "25", "0,ff,25"],
+    ...["0", "1", "ff"].flatMap(mode => [0, 25, 100].map(position => {
+      const value = `0,${mode},${position}`;
+      return ["Curtain", "setPosition", value, value] as const;
+    })),
+    ["RGBICWW Floor Lamp", "setColor", "#123456", "18:52:86"],
+    ["Relay Switch 2PM", "setMode", "2;3", "2;3"],
+    ["Blind Tilt", "setPosition", "up;60", "up;60"],
+    ["Smart Fan", "setAllStatus", "on,2,4,120", "on,2,4,120"],
+    ["Unknown device", "customAction", '{"value":1}', '{"value":1}'],
+  ] as const)("uses the API parameter type for a manually entered %s command", async (deviceType, name, input, expected) => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: name } });
+    const parameter = screen.getByRole("textbox", { name: "Parameter" });
+    if (deviceType === "Air Purifier PM2.5" || name === "setLightEffect") {
+      const invalid = name === "setLightEffect"
+        ? ["{", "26", '{"effectId":null}', '{"effectId":"22"}', '{"effectId":4,"extra":true}']
+        : ["{", "3", '{"mode":5}'];
+      for (const value of invalid) {
+        fireEvent.change(parameter, { target: { value } });
+        fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+        expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+      }
+    }
+    fireEvent.change(parameter, { target: { value: input } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send custom command" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: name, parameter: expected }));
+  });
+
+  it("validates custom Humidifier2 setMode JSON and sends the documented object", async () => {
+    const store = createTestStore();
+    render(controls(store, { ...mockDevice, deviceType: "Humidifier2" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: "setMode" } });
+    const parameter = screen.getByRole("textbox", { name: "Parameter" });
+
+    for (const value of [
+      "{",
+      '{"mode":0,"targetHumidify":60}',
+      '{"mode":9,"targetHumidify":60}',
+      '{"mode":5,"targetHumidify":-1}',
+      '{"mode":5,"targetHumidify":101}',
+      '{"mode":5,"targetHumidify":"60"}',
+      '{"mode":5}',
+      '{"mode":5,"targetHumidify":60,"extra":true}',
+    ]) {
+      fireEvent.change(parameter, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+      expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+      expect(screen.getByText("Enter a valid JSON command parameter.")).toBeInTheDocument();
+    }
+
+    fireEvent.change(parameter, { target: { value: '{"mode":5,"targetHumidify":62}' } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send custom command" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({
+      command: "setMode",
+      parameter: { mode: 5, targetHumidify: 62 },
+    }));
+  });
+
+  it.each([
+    ["Robot Vacuum Cleaner S10", "selfClean", "4"],
+    ["Robot Vacuum Cleaner S30", "selfClean", "5"],
+    ["Robot Vacuum Cleaner S30", "setVolume", ""],
+    ["Robot Vacuum Cleaner S30", "setVolume", "101"],
+    ["Robot Vacuum Cleaner S1", "PowLevel", "1.5"],
+    ["Robot Vacuum Cleaner S1", "PowLevel", "3.0000000000000001"],
+    ["Smart Radiator Thermostat", "setManualModeTemperature", "3"],
+  ])("blocks invalid numeric inputs for %s %s (%s)", async (deviceType, command, value) => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: command } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Curtain", "setPosition", "0,2,25"],
+    ["Curtain", "setPosition", "0,1,101"],
+    ["RGBICWW Floor Lamp", "setColor", "256:0:0"],
+    ["Humidifier", "setMode", "104"],
+    ["Roller Shade", "setPosition", "101"],
+    ["Relay Switch 2PM", "setPosition", "101"],
+    ["Smart Radiator Thermostat", "setMode", "6"],
+    ["Relay Switch 2PM", "setMode", "3;1"],
+    ["Smart Fan", "setAllStatus", "on,9,9,999"],
+  ])("blocks out-of-spec custom input for %s %s (%s)", async (deviceType, command, value) => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), { target: { value: command } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  it("sends only the visible line after changing from a quote to an ordinary command", async () => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "Unknown device" })); });
+    const command = screen.getByRole("textbox", { name: "Command name" });
+    fireEvent.change(command, { target: { value: "customQuote" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value: "1;0\n" } });
+    fireEvent.change(command, { target: { value: "setMode" } });
+    const parameter = screen.getByRole("textbox", { name: "Parameter" });
+    expect(parameter.tagName).toBe("INPUT");
+    expect(parameter).toHaveValue("1;0");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send custom command" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: "setMode", parameter: "1;0" }));
+  });
+
+  it.each(["AI Art Frame", "Unknown device"])("rejects invalid custom image deletion targets on %s", async deviceType => {
+    const frame = { ...mockDevice, deviceType };
+    await act(async () => { render(controls(createTestStore(), frame)); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Command name" }), {
+      target: { value: "deleteImage" },
+    });
+    const parameter = screen.getByRole("textbox", { name: "Parameter" });
+    fireEvent.change(parameter, { target: { value: "not-a-target" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+
+    expect(screen.getByText("Enter one of random / newest / oldest.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+
+    fireEvent.change(parameter, { target: { value: "random" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(screen.getByText(`${frame.deviceName}: Confirm random image deletion`)).toBeInTheDocument();
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+
+    fireEvent.change(parameter, { target: { value: "newest" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send custom command" }));
+    expect(screen.getByText(`${frame.deviceName}: Confirm newest image deletion`)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await commandPromise;
+    });
+
+    expect(mockSendDeviceCommand).toHaveBeenCalledTimes(1);
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith({
+      deviceId: frame.deviceId,
+      command: "deleteImage",
+      parameter: "newest",
+      commandType: COMMAND_TYPE_COMMAND,
+    });
+  });
+
   it("blocks Bot commands until its saved confirmation preference loads", async () => {
     let resolvePreference!: (value: unknown) => void;
     (window.electronStore.get as jest.Mock).mockImplementation(
@@ -211,9 +517,7 @@ describe("DeviceControls", () => {
     fireEvent.mouseDown(selection);
     fireEvent.click(await screen.findByRole("option", { name: "Bedtime" }));
     fireEvent.click(screen.getByRole("button", { name: "Save assignment" }));
-    expect(window.electronStore.set).toHaveBeenCalledWith("nightLightSceneAssignments", {
-      [ceiling.deviceId]: "bedtime",
-    });
+    expect(store.getState().scenes.nightLightSceneMap).toEqual({ [ceiling.deviceId]: "bedtime" });
     expect(selection).toHaveTextContent("Bedtime");
     expect(screen.getByRole("button", { name: "Turn On Main Light" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Turn On Color Light" })).toBeInTheDocument();
@@ -365,6 +669,19 @@ describe("DeviceControls", () => {
     view.rerender(controls(store, nextDevice, true));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockSendDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  it("keeps the command-specific confirmation text visible while the dialog closes", async () => {
+    const store = createTestStore();
+    render(controls(store, mockDevice, true));
+    fireEvent.click(screen.getByRole("button", { name: "Turn On" }));
+    expect(screen.getByText("Test Device: Confirm turn on")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Test Device: Confirm turn on")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText("Test Device: Confirm turn on")).not.toBeInTheDocument();
     expect(mockSendDeviceCommand).not.toHaveBeenCalled();
   });
 

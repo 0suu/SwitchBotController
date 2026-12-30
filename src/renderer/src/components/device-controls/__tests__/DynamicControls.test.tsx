@@ -198,4 +198,99 @@ describe("DynamicControls", () => {
     expect(window.electronStore.set).not.toHaveBeenCalled();
     expect(window.electronStore.delete).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["Album photo-taking", "pictureTaking"],
+    ["Random snapshot", "snapshots"],
+    ["Talk feature", "talk"],
+  ])("requires an explicit on/off setting for KATA %s and sends the documented string", async (label, command) => {
+    const sendCommand = jest.fn();
+    render(<DynamicControls device={device("Kata Friends")} sendCommand={sendCommand} controlsDisabled={false} />);
+    await act(async () => { await Promise.resolve(); });
+    const select = screen.getByRole("combobox", { name: label });
+    expect(select).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose a valid option.")).toBeInTheDocument();
+
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByRole("option", { name: "Enable" }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(sendCommand).toHaveBeenCalledWith(command, "on", "command", false);
+
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByRole("option", { name: "Disable" }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(sendCommand).toHaveBeenLastCalledWith(command, "off", "command", false);
+  });
+
+  it("maps the saved KATA child-lock booleans to the API on/off strings", async () => {
+    (window.electronStore.get as jest.Mock).mockResolvedValue({ childLock: true });
+    const sendCommand = jest.fn();
+    render(<DynamicControls device={device("Kata Friends")} sendCommand={sendCommand} controlsDisabled={false} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("combobox", { name: "Child Lock" })).toHaveTextContent("Enable");
+    fireEvent.click(screen.getByRole("button", { name: "Child Lock" }));
+    expect(sendCommand).toHaveBeenCalledWith("childLock", "on", "command", false);
+  });
+
+  it("does not save Daily Station text and sends custom page content as a string", async () => {
+    const sendCommand = jest.fn();
+    render(<DynamicControls device={device("WeatherStation")} sendCommand={sendCommand} controlsDisabled={false} />);
+    await act(async () => { await Promise.resolve(); });
+    const input = screen.getByRole("textbox", { name: "Set custom page" });
+    fireEvent.click(screen.getByRole("button", { name: "Set custom page" }));
+    expect(sendCommand).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a value before sending this command.")).toBeInTheDocument();
+    for (const text of ["one\ntwo", "A\u2028B", "A\u2029B", "あ".repeat(101)]) {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Set custom page" }));
+      expect(sendCommand).not.toHaveBeenCalled();
+    }
+    fireEvent.change(input, { target: { value: "Tasks and reminders" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set custom page" }));
+    expect(sendCommand).toHaveBeenCalledWith("customPage", "Tasks and reminders", "command", true);
+    expect(window.electronStore.get).not.toHaveBeenCalled();
+    expect(window.electronStore.set).not.toHaveBeenCalled();
+  });
+
+  it("sends a custom quote as text and resets it with the default API parameter", async () => {
+    const sendCommand = jest.fn();
+    render(<DynamicControls device={device("Weather Station")} sendCommand={sendCommand} controlsDisabled={false} />);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.change(screen.getByRole("textbox", { name: "Set today's quote" }), { target: { value: "Stay curious" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set today's quote" }));
+    expect(sendCommand).toHaveBeenCalledWith("customQuote", "Stay curious", "command", true);
+    fireEvent.click(screen.getByRole("button", { name: "Reset today's quote" }));
+    expect(sendCommand).toHaveBeenLastCalledWith("cancelCustom", "default", "command", false);
+    expect(window.electronStore.get).not.toHaveBeenCalled();
+    expect(window.electronStore.set).not.toHaveBeenCalled();
+  });
+
+  it.each(["AI Art Frame", "AI Art Frame 2"])("rejects incomplete or conflicting %s image data", async type => {
+    const sendCommand = jest.fn();
+    render(<DynamicControls device={device(type)} sendCommand={sendCommand} controlsDisabled={false} />);
+    await act(async () => { await Promise.resolve(); });
+    for (const value of [null, 5, "image", [], {}, { imageUrl: "" }, { imageBase64: false },
+      { imageBase64: "!" }, { imageUrl: "invalid" },
+      { imageUrl: "ht\ntps://example.test/a" }, { imageUrl: "http://example.test/a\tb" },
+      { imageUrl: "https://example.test/a\u0085b" }, { imageUrl: "https://example.test/a\u009fb" },
+      { imageUrl: "https://example.test", imageBase64: "AA==" }]) {
+      fireEvent.change(screen.getByRole("textbox", { name: "Upload Image" }), { target: { value: JSON.stringify(value) } });
+      fireEvent.click(screen.getByRole("button", { name: "Upload Image" }));
+    }
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["AI Art Frame", "AI Art Frame 2"])("uses the official object parameter for %s uploads", async type => {
+    const sendCommand = jest.fn();
+    render(<DynamicControls device={device(type)} sendCommand={sendCommand} controlsDisabled={false} />);
+    await act(async () => { await Promise.resolve(); });
+    for (const data of [{ imageUrl: "https://example.test/picture.jpg" }, { imageUrl: "http://example.test/a%20b" },
+      { imageBase64: "data:image/jpeg;base64,AA==" }]) {
+      fireEvent.change(screen.getByRole("textbox", { name: "Upload Image" }), { target: { value: JSON.stringify(data) } });
+      fireEvent.click(screen.getByRole("button", { name: "Upload Image" }));
+      expect(sendCommand).toHaveBeenLastCalledWith("uploadImage", data, "command", false);
+    }
+  });
 });
