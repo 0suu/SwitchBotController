@@ -204,7 +204,7 @@ function compareAssets(localAssets, release) {
   return missing;
 }
 
-async function syncRelease({ version, directory, repository, runGh, verifyOnly = false }) {
+async function syncRelease({ version, directory, repository, runGh, verifyOnly = false, expectedDraft }) {
   if (!repository) fail('GITHUB_REPOSITORY is required.');
   const localAssets = await inspectLocalAssets(directory, version);
 
@@ -241,10 +241,12 @@ async function syncRelease({ version, directory, repository, runGh, verifyOnly =
   };
 
   let releaseRef = await findRelease();
+  const draftId = releaseRef ? String(releaseRef.id) : 'none';
   if (verifyOnly) {
     if (releaseRef) compareAssets(localAssets, await fetchRelease(releaseRef.id));
-    return;
+    return draftId;
   }
+  if (expectedDraft !== undefined && draftId !== expectedDraft) fail('The draft changed after preflight.');
   if (!releaseRef) {
     const create = await runGh([
       'release', 'create', version,
@@ -282,17 +284,19 @@ async function main(argv) {
     await inspectLocalAssets(argv[2], argv[1]);
     return;
   }
-  if (argv.length !== 4 || !['verify', 'sync'].includes(argv[0])) {
-    fail('Usage: node scripts/release-assets.cjs verify|sync <version> <release-directory> [owner/repository]');
+  const verifyOnly = argv[0] === 'verify';
+  if (!(verifyOnly && argv.length === 4) && !(argv[0] === 'sync' && argv.length === 5)) {
+    fail('Usage: verify <version> <directory> [owner/repository] or sync <version> <directory> <owner/repository> <draft-id|none>');
   }
-  await syncRelease({
+  const draftId = await syncRelease({
     version: argv[1],
     directory: argv[2],
     repository: argv[3],
-    verifyOnly: argv[0] === 'verify',
+    verifyOnly,
+    expectedDraft: argv[4],
     runGh,
   });
-  console.log('Release draft assets verified.');
+  console.log(verifyOnly ? draftId : 'Release draft assets verified.');
 }
 
 if (require.main === module) {

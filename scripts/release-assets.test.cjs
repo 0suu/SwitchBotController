@@ -439,7 +439,7 @@ test('preflight inspects the draft before tagging and never creates or uploads a
   const options = { version: VERSION, directory, repository: REPOSITORY, verifyOnly: true };
   for (const release of [null, { draft: true, prerelease: false, assets: [] }]) {
     const fake = makeFakeGh({ release });
-    await syncRelease({ ...options, runGh: fake.runGh });
+    assert.equal(await syncRelease({ ...options, runGh: fake.runGh }), release ? '42' : 'none');
     assert.ok(fake.calls.every(args => args[0] === 'api' && !isUpload(args)));
   }
   const conflict = await assetFromPath(path.join(directory, 'latest.yml'), { size: 10 });
@@ -456,4 +456,16 @@ test('macOS updater and disk image must target the same architecture', async (t)
   const file = path.join(directory, 'latest-mac.yml');
   await writeFile(file, (await readFile(file, 'utf8')).replace(oldName, newName));
   await assert.rejects(inspectLocalAssets(directory, VERSION), /architectures do not match/);
+});
+
+test('deleting, replacing, or adding a draft after preflight stops all writes', async (t) => {
+  const directory = await makeFixture(t);
+  const draft = { id: 42, draft: true, prerelease: false, assets: [] };
+  for (const [expectedDraft, release] of [['42', null], ['42', { ...draft, id: 43 }], ['none', draft]]) {
+    const fake = makeFakeGh({ release });
+    await assert.rejects(syncRelease({
+      version: VERSION, directory, repository: REPOSITORY, expectedDraft, runGh: fake.runGh,
+    }), /changed after preflight/);
+    assert.ok(fake.calls.every(args => args[0] === 'api' && !isUpload(args)));
+  }
 });

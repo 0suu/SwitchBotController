@@ -91,7 +91,7 @@ jobs:
         run: |
           [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           npm version "$RELEASE_VERSION" --no-git-tag-version --allow-same-version
-          node scripts/release-assets.cjs verify "$RELEASE_VERSION" release "$GITHUB_REPOSITORY"
+          draft_id=$(node scripts/release-assets.cjs verify "$RELEASE_VERSION" release "$GITHUB_REPOSITORY")
           git add package.json package-lock.json
           if git rev-parse --verify --quiet "refs/tags/$RELEASE_VERSION"; then
             # A retry may resume the exact same draft, never a different build or published version.
@@ -99,10 +99,12 @@ jobs:
             [[ "$tag_sha" == "$GITHUB_SHA" || "$(git rev-parse "$tag_sha^")" == "$GITHUB_SHA" ]]
             git diff --exit-code --cached "$tag_sha"
           else
+            # This workflow always pushes the tag before creating the draft.
+            [[ "$draft_id" == "none" ]] || { echo "Found a draft without its tag. Check its target before continuing."; exit 1; }
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git diff --cached --quiet || git commit -m "chore: release $RELEASE_VERSION"
             git tag "$RELEASE_VERSION"
             git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/$RELEASE_VERSION"
           fi
-          node scripts/release-assets.cjs sync "$RELEASE_VERSION" release "$GITHUB_REPOSITORY"
+          node scripts/release-assets.cjs sync "$RELEASE_VERSION" release "$GITHUB_REPOSITORY" "$draft_id"
