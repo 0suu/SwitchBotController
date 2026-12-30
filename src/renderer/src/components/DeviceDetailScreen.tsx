@@ -28,7 +28,7 @@ import {
 import { selectIsTokenValidated } from "../store/slices/settingsSlice";
 import { DeviceControls, getConfirmCommandStorageKey } from "./DeviceControls";
 import { useTranslation } from "../useTranslation";
-import { getStatusFieldsForDevice, supportsDeviceStatus, supportsOnOffConfirmation } from "../deviceDefinitions";
+import { getStatusFieldsForDevice, normalizeStatusValue, supportsDeviceStatus, supportsOnOffConfirmation } from "../deviceDefinitions";
 
 interface DeviceDetailScreenProps {
   deviceId: string | null;
@@ -298,7 +298,7 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
 
       {!isVirtualRemote && statusError && (
         <Alert severity={status ? "warning" : "error"} sx={{ mb: 2 }}>
-          {t(status ? "Showing the last successful status because the latest update failed." : "Error fetching status:")} {t(statusError)}
+          {t(status ? "Showing the last successful status because the latest update failed." : "Error fetching status:")} {!isLoadingStatus && t(statusError)}
           {statusMetadata?.lastFetched && (
             <Typography variant="caption" display="block">
               {t("Last successful update:")} {new Date(statusMetadata.lastFetched).toLocaleString()}
@@ -311,7 +311,8 @@ export const DeviceDetailScreen: React.FC<DeviceDetailScreenProps> = ({ deviceId
         <Grid container spacing={2}>
           {Object.entries(status).map(([key, value]) => {
             const field = fields.find(item => item.key === key);
-            const formatted = field?.formatter ? field.formatter(value, status) : value;
+            const raw = normalizeStatusValue(value);
+            const formatted = field?.formatter ? field.formatter(raw, status) : raw;
             return (
               <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
                 <Card variant="outlined" sx={{ height: "100%", borderRadius: 3 }}>

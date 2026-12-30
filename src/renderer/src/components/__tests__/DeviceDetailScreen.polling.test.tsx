@@ -50,6 +50,21 @@ function startPoll() {
   return { store, pendingReplies, getDeviceStatus };
 }
 
+it.each([null, "", "  "])("shows missing measurements as dashes in details (%s)", value => {
+  const { store } = startPoll();
+  const device = { ...meter("a"), deviceType: "Humidifier" };
+  store.dispatch(sessionChanged({ deviceList: [device], infraredRemoteList: [] }));
+  store.dispatch(fetchDeviceStatus.pending("cached", "a"));
+  store.dispatch(fetchDeviceStatus.fulfilled({
+    deviceId: "a", sessionGeneration: store.getState().devices.sessionGeneration,
+    status: { ...device, temperature: value, humidity: value, power: value, nebulizationEfficiency: 0 },
+  }, "cached", "a"));
+  render(<Provider store={store}><DeviceDetailScreen deviceId="a" onBack={jest.fn()} /></Provider>);
+  expect(screen.getAllByText("—")).toHaveLength(3);
+  expect(screen.getByText("0%")).toBeInTheDocument();
+  expect(screen.queryByText(/null|0\.0°C/)).toBeNull();
+});
+
 it.each([true, false])("refreshes an already processed device on detail entry (first request succeeded %s)", async success => {
   const { store, pendingReplies, getDeviceStatus } = startPoll();
   const poll = store.dispatch(pollAllDeviceStatuses());
@@ -108,9 +123,9 @@ it.each(["expires during entry", "expires later", "manual success"])("resumes a 
   const { store, pendingReplies, getDeviceStatus } = startPoll();
   store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
   for (const deviceId of ["b", "a"]) {
-    store.dispatch(beginPolledStatusRequest({ requestId: "limited", deviceId }));
+    store.dispatch(beginPolledStatusRequest({ pollId: "limited", requestId: "limited:1", deviceId }));
     store.dispatch(completePolledStatusRequest({
-      requestId: "limited", sessionGeneration: 1,
+      pollId: "limited", requestId: "limited:1", sessionGeneration: 1,
       result: deviceId === "b" ? { deviceId, status: meterStatus(deviceId, 20) } : { deviceId, error: API_RATE_LIMIT_ERROR },
     }));
   }
@@ -136,7 +151,7 @@ it.each(["expires during entry", "expires later", "manual success"])("resumes a 
 
 it.each([true, false])("defers a detail refresh until the limit expires (cached %s)", async cached => {
   jest.useFakeTimers();
-  const { store, getDeviceStatus } = startPoll();
+  const { store, getDeviceStatus, pendingReplies } = startPoll();
   if (cached) {
     store.dispatch(fetchDeviceStatus.pending("cache", "b"));
     store.dispatch(fetchDeviceStatus.fulfilled(
@@ -144,9 +159,9 @@ it.each([true, false])("defers a detail refresh until the limit expires (cached 
     ));
   }
   store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
-  store.dispatch(beginPolledStatusRequest({ requestId: "limited", deviceId: "a" }));
+  store.dispatch(beginPolledStatusRequest({ pollId: "limited", requestId: "limited:1", deviceId: "a" }));
   store.dispatch(completePolledStatusRequest({
-    requestId: "limited", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+    pollId: "limited", requestId: "limited:1", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
   }));
   store.dispatch(endStatusPoll("limited"));
   store.dispatch(fetchDevices.pending("list", undefined));
@@ -163,6 +178,15 @@ it.each([true, false])("defers a detail refresh until the limit expires (cached 
   expect(getDeviceStatus).toHaveBeenCalledTimes(1);
   expect(getDeviceStatus).toHaveBeenCalledWith(id);
   expect(screen.queryByText(/API rate limit reached/)).toBeNull();
+  if (cached) {
+    expect(screen.getByText(/Showing the last successful status/)).toBeInTheDocument();
+    expect(screen.getByText(/Last successful update/)).toBeInTheDocument();
+    await act(async () => {
+      pendingReplies.get(id)!({ success: true, data: { statusCode: 100, body: meterStatus(id, 24) } });
+    });
+    expect(screen.getByText("24.0°C")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing the last successful status/)).toBeNull();
+  }
 });
 
 it.each([true, false])("does not flag or retry a successful detail request after another device hits 429 (manual %s)", async manual => {
