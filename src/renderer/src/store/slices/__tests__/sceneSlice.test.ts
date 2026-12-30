@@ -162,7 +162,7 @@ it("ignores scene responses and execution notices from a previous account", asyn
 it("preserves scene execution state and accepts its result after saved credentials are rechecked", () => {
   let state = scenesReducer(undefined, executeScene.pending("execution", "scene-1"));
   const generation = state.sessionGeneration;
-  state = scenesReducer(state, sessionRefreshed({ deviceList: [], infraredRemoteList: [] }));
+  state = scenesReducer(state, sessionRefreshed({ deviceList: [], infraredRemoteList: [], deviceListRevision: 0 }));
   expect(state.sessionGeneration).toBe(generation);
   expect(state.executingById).toEqual({ "scene-1": true });
 

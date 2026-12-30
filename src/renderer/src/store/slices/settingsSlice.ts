@@ -109,6 +109,7 @@ type AuthOperation = "load" | "retry" | "clear" | { token: string; secret: strin
 const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch, getState: () => RootState) => {
   const current = getState().settings;
   if (current.authBusy || (operation === "load" && current.initialized)) return false;
+  const deviceListRevision = getState().devices.deviceListRevision;
   dispatch(started());
   try {
     if (operation === "load") {
@@ -130,7 +131,7 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     const list = typeof operation === "object" && !isMockMode
       ? deviceListFrom(await window.switchBotBridge.validateCredentials(operation))
       : await switchBotApi.getDevices();
-    if (operation === "retry") dispatch(sessionRefreshed(list));
+    if (operation === "retry") dispatch(sessionRefreshed({ ...list, deviceListRevision }));
     else dispatch(sessionChanged(list));
     dispatch(finished({ message: isMockMode ? "Demo mode" : "Credentials validated" }));
     return true;

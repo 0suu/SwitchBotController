@@ -5,4 +5,4 @@ import type { DeviceListResponseBody } from "../../../api/types";
 export const sessionChanged = createAction<DeviceListResponseBody | null>("session/changed");
 
 // A successful check of saved credentials refreshes the list without replacing the account.
-export const sessionRefreshed = createAction<DeviceListResponseBody>("session/refreshed");
+export const sessionRefreshed = createAction<DeviceListResponseBody & { deviceListRevision: number }>("session/refreshed");

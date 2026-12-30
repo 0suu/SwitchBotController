@@ -222,7 +222,8 @@ describe("device status state", () => {
     state = deviceReducer(state, pollAllDeviceStatuses.pending("batch", undefined));
     state = deviceReducer(state, beginPolledStatusRequest({ pollId: "batch", requestId: "batch:1", deviceId: "a" }));
     state = deviceReducer(state, completePolledStatusRequest({
-      pollId: "batch", requestId: "batch:1", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+      pollId: "batch", requestId: "batch:1", sessionGeneration: 1,
+      result: { deviceId: "a", error: API_RATE_LIMIT_ERROR, rateLimited: true },
     }));
     state = deviceReducer(state, fetchDeviceStatus.pending("manual", "b"));
     state = deviceReducer(state, fetchDeviceStatus.fulfilled(
@@ -240,7 +241,7 @@ describe("device status state", () => {
     state = deviceReducer(state, completePolledStatusRequest({
       pollId: "limited", requestId: "limited:1",
       sessionGeneration: 1,
-      result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+      result: { deviceId: "a", error: API_RATE_LIMIT_ERROR, rateLimited: true },
     }));
     state = deviceReducer(state, endStatusPoll("limited"));
     expect(state.pollRateLimitAttempts).toBe(1);
@@ -256,6 +257,24 @@ describe("device status state", () => {
     state = deviceReducer(state, endStatusPoll("healthy"));
     expect(state.pollRateLimitAttempts).toBe(0);
     expect(state.pollingRetryAt).toBe(0);
+  });
+
+  it("does not interpret a matching error message as an HTTP 429", () => {
+    let state = deviceReducer(undefined, setDevices([device("a")]));
+    state = deviceReducer(state, pollAllDeviceStatuses.pending("not-http-429", undefined));
+    state = deviceReducer(state, beginPolledStatusRequest({
+      pollId: "not-http-429", requestId: "not-http-429:1", deviceId: "a",
+    }));
+    state = deviceReducer(state, completePolledStatusRequest({
+      pollId: "not-http-429",
+      requestId: "not-http-429:1",
+      sessionGeneration: 1,
+      result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+    }));
+
+    expect(state.pollingRetryAt).toBe(0);
+    expect(state.pollRateLimitAttempts).toBe(0);
+    expect(state.deviceStatusMetadata.a?.lastError).toBe(API_RATE_LIMIT_ERROR);
   });
 
   it.each([null, undefined, "offline"])("finishes polling other devices after an unstructured rejection (%s)", async reason => {
@@ -302,12 +321,129 @@ describe("device status state", () => {
     }
   });
 
+  it("runs one deferred post-command refresh after the backoff when periodic polling is disabled", async () => {
+    jest.useFakeTimers();
+    const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
+    getStatus.mockReset()
+      .mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" })
+      .mockImplementation(async (id: string) => ({
+        success: true,
+        data: { statusCode: 100, body: status(id, 27) },
+      }));
+    sendCommand.mockReset().mockResolvedValue({
+      success: true,
+      data: { statusCode: 100, message: "OK", body: {} },
+    });
+    try {
+      const store = configureStore({
+        reducer: {
+          devices: deviceReducer,
+          settings: () => ({ isTokenValidated: true, pollingIntervalSeconds: 0 }),
+        },
+      });
+      store.dispatch(setDevices([device("a")]));
+      await store.dispatch(fetchDeviceStatus("a"));
+      const retryAt = store.getState().devices.pollingRetryAt;
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+      expect(getStatus).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(retryAt - Date.now());
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(27);
+      expect(store.getState().devices.pollRequestId).toBeNull();
+    } finally {
+      jest.useRealTimers();
+      getStatus.mockReset().mockResolvedValue({ success: true, data: { statusCode: 100, body: {} } });
+      sendCommand.mockReset().mockResolvedValue({
+        success: true, data: { statusCode: 100, message: "OK", body: {} },
+      });
+    }
+  });
+
+  it.each(["new status request", "session clear"])("cancels a deferred command refresh after %s", async reason => {
+    jest.useFakeTimers();
+    const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
+    getStatus.mockReset()
+      .mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" })
+      .mockResolvedValue({ success: true, data: { statusCode: 100, body: status("a", 27) } });
+    sendCommand.mockReset().mockResolvedValue({
+      success: true, data: { statusCode: 100, message: "OK", body: {} },
+    });
+    try {
+      const store = configureStore({
+        reducer: {
+          devices: deviceReducer,
+          settings: () => ({ isTokenValidated: true, pollingIntervalSeconds: 0 }),
+        },
+      });
+      store.dispatch(setDevices([device("a")]));
+      await store.dispatch(fetchDeviceStatus("a"));
+      const retryAt = store.getState().devices.pollingRetryAt;
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+
+      if (reason === "new status request") {
+        await store.dispatch(fetchDeviceStatus("a"));
+        expect(getStatus).toHaveBeenCalledTimes(2);
+      } else {
+        store.dispatch(sessionChanged(null));
+      }
+
+      await jest.advanceTimersByTimeAsync(retryAt - Date.now());
+      expect(getStatus).toHaveBeenCalledTimes(reason === "new status request" ? 2 : 1);
+    } finally {
+      jest.useRealTimers();
+      getStatus.mockReset().mockResolvedValue({ success: true, data: { statusCode: 100, body: {} } });
+      sendCommand.mockReset().mockResolvedValue({
+        success: true, data: { statusCode: 100, message: "OK", body: {} },
+      });
+    }
+  });
+
+  it("keeps only the latest deferred refresh after a second successful command", async () => {
+    jest.useFakeTimers();
+    const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
+    getStatus.mockReset()
+      .mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" })
+      .mockResolvedValue({ success: true, data: { statusCode: 100, body: status("a", 27) } });
+    sendCommand.mockReset().mockResolvedValue({
+      success: true, data: { statusCode: 100, message: "OK", body: {} },
+    });
+    try {
+      const store = configureStore({
+        reducer: {
+          devices: deviceReducer,
+          settings: () => ({ isTokenValidated: true, pollingIntervalSeconds: 0 }),
+        },
+      });
+      store.dispatch(setDevices([device("a")]));
+      await store.dispatch(fetchDeviceStatus("a"));
+      const retryAt = store.getState().devices.pollingRetryAt;
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOff" }));
+
+      await jest.advanceTimersByTimeAsync(retryAt - Date.now());
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(27);
+    } finally {
+      jest.useRealTimers();
+      getStatus.mockReset().mockResolvedValue({ success: true, data: { statusCode: 100, body: {} } });
+      sendCommand.mockReset().mockResolvedValue({
+        success: true, data: { statusCode: 100, message: "OK", body: {} },
+      });
+    }
+  });
+
   it("clears a stale list error on a successful connection test", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, fetchDevices.pending("list", undefined));
     state = deviceReducer(state, fetchDevices.rejected(Error("offline"), "list", undefined, "offline"));
     expect(state.error).toBe("offline");
-    state = deviceReducer(state, sessionRefreshed({ deviceList: [device("a")], infraredRemoteList: [] }));
+    state = deviceReducer(state, sessionRefreshed({
+      deviceList: [device("a")], infraredRemoteList: [], deviceListRevision: state.deviceListRevision,
+    }));
     expect(state.error).toBeNull();
   });
 
@@ -508,6 +644,7 @@ describe("device status state", () => {
     state = deviceReducer(state, sessionRefreshed({
       deviceList: [{ ...device("a"), deviceName: "Updated name" }],
       infraredRemoteList: [],
+      deviceListRevision: state.deviceListRevision,
     }));
 
     expect(state.sessionGeneration).toBe(generation);
@@ -521,6 +658,7 @@ describe("device status state", () => {
     state = deviceReducer(state, sessionRefreshed({
       deviceList: [{ ...device("a"), deviceName: "Fresh list" }],
       infraredRemoteList: [],
+      deviceListRevision: state.deviceListRevision,
     }));
     state = deviceReducer(state, fetchDevices.fulfilled(
       { devices: [device("stale")], sessionGeneration: 1 }, "slow-list", undefined
@@ -528,6 +666,19 @@ describe("device status state", () => {
 
     expect(state.deviceListRequestId).toBeNull();
     expect(state.devices.map(item => item.deviceName)).toEqual(["Fresh list"]);
+  });
+
+  it("discards a saved-credential response after the account changes", () => {
+    let state = deviceReducer(undefined, setDevices([device("old-account")]));
+    const retryRevision = state.deviceListRevision;
+    state = deviceReducer(state, sessionChanged({ deviceList: [device("new-account")], infraredRemoteList: [] }));
+    state = deviceReducer(state, sessionRefreshed({
+      deviceList: [device("old-account")],
+      infraredRemoteList: [],
+      deviceListRevision: retryRevision,
+    }));
+
+    expect(state.devices.map(item => item.deviceId)).toEqual(["new-account"]);
   });
 
   it("does not start a rate-limit wait from a stale account status response", () => {
@@ -610,5 +761,46 @@ describe("device status state", () => {
     expect(getDeviceStatus).not.toHaveBeenCalled();
     expect(store.getState().devices.devices.map((item) => item.deviceId)).toEqual(["new-account"]);
     expect(store.getState().devices.commandSendingByDevice).toEqual({});
+  });
+
+  it("drops a pre-command status result when a successful command finishes while the device is absent", async () => {
+    let resolveOldStatus!: (reply: { success: true; data: { statusCode: number; body: DeviceStatusResponseBody } }) => void;
+    let resolveCommand!: (reply: { success: true; data: { statusCode: number; message: string; body: object } }) => void;
+    const getDeviceStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
+    getDeviceStatus.mockReset().mockImplementationOnce(() => new Promise(resolve => { resolveOldStatus = resolve; }));
+    sendCommand.mockReset().mockImplementationOnce(() => new Promise(resolve => { resolveCommand = resolve; }));
+    try {
+      const store = configureStore({
+        reducer: { devices: deviceReducer, settings: () => ({ isTokenValidated: true }) },
+      });
+      store.dispatch(setDevices([device("a")]));
+      store.dispatch(fetchDeviceStatus.pending("cached", "a"));
+      store.dispatch(fetchDeviceStatus.fulfilled(
+        { deviceId: "a", status: status("a", 18), sessionGeneration: 1 }, "cached", "a"
+      ));
+
+      const oldStatus = store.dispatch(fetchDeviceStatus("a"));
+      const command = store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+      store.dispatch(fetchDevices.pending("device-omitted", undefined));
+      store.dispatch(fetchDevices.fulfilled({ devices: [], sessionGeneration: 1 }, "device-omitted", undefined));
+
+      resolveCommand({ success: true, data: { statusCode: 100, message: "success", body: {} } });
+      await command;
+      expect(store.getState().devices.deviceStatuses.a).toBeUndefined();
+      expect(store.getState().devices.statusRequestIds.a).toBeUndefined();
+
+      resolveOldStatus({ success: true, data: { statusCode: 100, body: status("a", 22) } });
+      await oldStatus;
+      store.dispatch(fetchDevices.pending("device-returned", undefined));
+      store.dispatch(fetchDevices.fulfilled({ devices: [device("a")], sessionGeneration: 1 }, "device-returned", undefined));
+      expect(store.getState().devices.deviceStatuses.a).toBeUndefined();
+      expect(store.getState().devices.deviceStatusMetadata.a).toBeUndefined();
+    } finally {
+      getDeviceStatus.mockReset().mockResolvedValue({ success: true, data: { statusCode: 100, body: {} } });
+      sendCommand.mockReset().mockResolvedValue({
+        success: true, data: { statusCode: 100, message: "OK", body: {} },
+      });
+    }
   });
 });

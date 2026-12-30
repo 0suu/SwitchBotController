@@ -25,6 +25,7 @@ interface DeviceState {
   deviceStatusMetadata: Record<string, DeviceStatusMetadata | undefined>;
   statusRequestIds: Record<string, string | undefined>;
   sessionGeneration: number;
+  deviceListRevision: number;
   deviceListRequestId: string | null;
   pollRequestId: string | null;
   pollingRetryAt: number;
@@ -42,6 +43,7 @@ const initialState: DeviceState = {
   deviceStatusMetadata: {},
   statusRequestIds: {},
   sessionGeneration: 0,
+  deviceListRevision: 0,
   deviceListRequestId: null,
   pollRequestId: null,
   pollingRetryAt: 0,
@@ -77,6 +79,7 @@ interface StatusResult {
   deviceId: string;
   status?: DeviceStatusResponseBody;
   error?: string;
+  rateLimited?: boolean;
 }
 
 interface PolledRequest {
@@ -101,16 +104,19 @@ function finishStatus(state: DeviceState, requestId: string, sessionGeneration: 
   }
 }
 
+function clearStatus(state: DeviceState, id: string) {
+  delete state.deviceStatuses[id];
+  delete state.deviceStatusMetadata[id];
+  delete state.statusRequestIds[id];
+}
+
 function applyDeviceList(state: DeviceState, devices: AnyDevice[]) {
   state.devices = devices;
   state.error = null;
   // An omitted device may return during the same poll. Only explicit disablement invalidates its data.
   for (const device of devices) {
     if (!("enableCloudService" in device) || device.enableCloudService !== false) continue;
-    const id = device.deviceId;
-    delete state.deviceStatuses[id];
-    delete state.deviceStatusMetadata[id];
-    delete state.statusRequestIds[id];
+    clearStatus(state, device.deviceId);
   }
 }
 
@@ -217,10 +223,24 @@ export const sendDeviceCommand = createAsyncThunk(
       const response: CommandResponseBody = await switchBotApi.sendCommand(deviceId, command, parameter, commandType);
       const latestDevices = (getState() as RootState).devices;
       const target = latestDevices.devices.find((d) => d.deviceId === deviceId);
-      if (latestDevices.sessionGeneration === sessionGeneration && target &&
+      if (latestDevices.sessionGeneration === sessionGeneration && !target) {
+        dispatch(invalidateDeviceStatus({ deviceId, sessionGeneration }));
+      } else if (latestDevices.sessionGeneration === sessionGeneration && target &&
           supportsDeviceStatus(target.deviceType, (target as any).isInfraredRemote) && (target as any).enableCloudService !== false) {
         if (Date.now() < latestDevices.pollingRetryAt) {
           dispatch(deferStatusRefresh({ deviceId, sessionGeneration }));
+          const deferredDevices = (getState() as RootState).devices;
+          const retryAt = deferredDevices.pollingRetryAt;
+          const deferredMetadata = deferredDevices.deviceStatusMetadata[deviceId];
+          window.setTimeout(() => {
+            const current = (getState() as RootState).devices;
+            // fetchDeviceStatus also checks that the target is still present and enabled.
+            if (current.sessionGeneration === sessionGeneration && current.pollingRetryAt === retryAt &&
+                !current.pollRequestId && !current.statusRequestIds[deviceId] &&
+                current.deviceStatusMetadata[deviceId] === deferredMetadata) {
+              dispatch(fetchDeviceStatus(deviceId));
+            }
+          }, Math.max(0, retryAt - Date.now()));
         } else {
           dispatch(fetchDeviceStatus(deviceId));
         }
@@ -280,7 +300,11 @@ export const pollAllDeviceStatuses = createAsyncThunk(
           dispatch(completePolledStatusRequest({ ...request, sessionGeneration, result: { deviceId, status } }));
         } catch (error: any) {
           const limited = error instanceof SwitchBotError && error.status === 429;
-          const result = { deviceId, error: limited ? API_RATE_LIMIT_ERROR : error?.message || "Polling failed" };
+          const result = {
+            deviceId,
+            error: limited ? API_RATE_LIMIT_ERROR : error?.message || "Polling failed",
+            rateLimited: limited,
+          };
           dispatch(completePolledStatusRequest({ ...request, sessionGeneration, result }));
         }
       }
@@ -311,6 +335,14 @@ export const deviceSlice = createSlice({
   name: "devices",
   initialState,
   reducers: {
+    invalidateDeviceStatus: (
+      state,
+      action: PayloadAction<{ deviceId: string; sessionGeneration: number }>
+    ) => {
+      const { deviceId, sessionGeneration } = action.payload;
+      if (state.sessionGeneration !== sessionGeneration) return;
+      clearStatus(state, deviceId);
+    },
     deferStatusRefresh: (
       state,
       action: PayloadAction<{ deviceId: string; sessionGeneration: number }>
@@ -336,7 +368,7 @@ export const deviceSlice = createSlice({
       const { pollId, requestId, sessionGeneration, result } = action.payload;
       if (state.pollRequestId !== pollId || state.sessionGeneration !== sessionGeneration) return;
       // A 429 limits the whole client, even if this device has since been refreshed.
-      if (result.error === API_RATE_LIMIT_ERROR) applyRateLimitWait(state);
+      if (result.rateLimited) applyRateLimitWait(state);
       finishStatus(state, requestId, sessionGeneration, result);
     },
     endStatusPoll: (state, { payload: requestId }: PayloadAction<string>) => {
@@ -372,21 +404,26 @@ export const deviceSlice = createSlice({
       .addCase(sessionChanged, (state, action) => ({
         ...initialState,
         sessionGeneration: state.sessionGeneration + 1,
+        deviceListRevision: state.deviceListRevision + 1,
         devices: action.payload ? normalizeDeviceList(action.payload) : [],
         deviceOrder: state.deviceOrder,
       }))
       .addCase(sessionRefreshed, (state, action) => {
+        if (state.deviceListRevision !== action.payload.deviceListRevision) return;
         applyDeviceList(state, normalizeDeviceList(action.payload));
         state.deviceListRequestId = null;
+        state.deviceListRevision += 1;
       })
       .addCase(fetchDevices.pending, (state, action) => {
         state.error = null;
+        state.deviceListRevision += 1;
         state.deviceListRequestId = action.meta.requestId;
       })
       .addCase(
         fetchDevices.fulfilled,
         (state, action) => {
           if (action.payload.sessionGeneration !== state.sessionGeneration || state.deviceListRequestId !== action.meta.requestId) return;
+          state.deviceListRevision += 1;
           applyDeviceList(state, action.payload.devices);
           state.deviceListRequestId = null;
         }
@@ -458,6 +495,7 @@ export const {
   completePolledStatusRequest,
   endStatusPoll,
   deferStatusRefresh,
+  invalidateDeviceStatus,
 } = deviceSlice.actions;
 export const selectAllDevices = (state: RootState) => state.devices.devices;
 export const selectPollTargets = createSelector([selectAllDevices], getPollTargets);

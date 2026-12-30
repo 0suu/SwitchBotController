@@ -11,6 +11,7 @@ import deviceReducer, {
   fetchDevices,
   fetchDeviceStatus,
   pollAllDeviceStatuses,
+  sendDeviceCommand,
 } from "../../store/slices/deviceSlice";
 import settingsReducer from "../../store/slices/settingsSlice";
 import scenesReducer from "../../store/slices/sceneSlice";
@@ -126,7 +127,8 @@ it.each(["expires during entry", "expires later", "manual success"])("resumes a 
     store.dispatch(beginPolledStatusRequest({ pollId: "limited", requestId: "limited:1", deviceId }));
     store.dispatch(completePolledStatusRequest({
       pollId: "limited", requestId: "limited:1", sessionGeneration: 1,
-      result: deviceId === "b" ? { deviceId, status: meterStatus(deviceId, 20) } : { deviceId, error: API_RATE_LIMIT_ERROR },
+      result: deviceId === "b" ? { deviceId, status: meterStatus(deviceId, 20) }
+        : { deviceId, error: API_RATE_LIMIT_ERROR, rateLimited: true },
     }));
   }
   store.dispatch(endStatusPoll("limited"));
@@ -161,7 +163,8 @@ it.each([true, false])("defers a detail refresh until the limit expires (cached 
   store.dispatch(pollAllDeviceStatuses.pending("limited", undefined));
   store.dispatch(beginPolledStatusRequest({ pollId: "limited", requestId: "limited:1", deviceId: "a" }));
   store.dispatch(completePolledStatusRequest({
-    pollId: "limited", requestId: "limited:1", sessionGeneration: 1, result: { deviceId: "a", error: API_RATE_LIMIT_ERROR },
+    pollId: "limited", requestId: "limited:1", sessionGeneration: 1,
+    result: { deviceId: "a", error: API_RATE_LIMIT_ERROR, rateLimited: true },
   }));
   store.dispatch(endStatusPoll("limited"));
   store.dispatch(fetchDevices.pending("list", undefined));
@@ -186,6 +189,45 @@ it.each([true, false])("defers a detail refresh until the limit expires (cached 
     });
     expect(screen.getByText("24.0°C")).toBeInTheDocument();
     expect(screen.queryByText(/Showing the last successful status/)).toBeNull();
+  }
+});
+
+it("does not duplicate a deferred command refresh with the detail retry", async () => {
+  jest.useFakeTimers();
+  const getDeviceStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+  const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
+  getDeviceStatus.mockReset()
+    .mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" })
+    .mockResolvedValue({ success: true, data: { statusCode: 100, body: meterStatus("a", 22) } });
+  sendCommand.mockReset().mockResolvedValue({
+    success: true, data: { statusCode: 100, message: "OK", body: {} },
+  });
+  try {
+    const store = configureStore({
+      reducer: {
+        devices: deviceReducer,
+        settings: () => ({ isTokenValidated: true, pollingIntervalSeconds: 0 }),
+        scenes: scenesReducer,
+      },
+    });
+    store.dispatch(sessionChanged({ deviceList: [meter("a")], infraredRemoteList: [] }));
+    await act(async () => { await store.dispatch(fetchDeviceStatus("a")); });
+    const retryAt = store.getState().devices.pollingRetryAt;
+    render(<Provider store={store}><DeviceDetailScreen deviceId="a" onBack={jest.fn()} /></Provider>);
+    await act(async () => {
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+    });
+
+    expect(getDeviceStatus).toHaveBeenCalledTimes(1);
+    await act(() => jest.advanceTimersByTimeAsync(retryAt - Date.now()));
+    expect(getDeviceStatus).toHaveBeenCalledTimes(2);
+    expect(getDeviceStatus).toHaveBeenLastCalledWith("a");
+    expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(22);
+  } finally {
+    getDeviceStatus.mockReset().mockResolvedValue({ success: true, data: { statusCode: 100, body: {} } });
+    sendCommand.mockReset().mockResolvedValue({
+      success: true, data: { statusCode: 100, message: "OK", body: {} },
+    });
   }
 });
 
