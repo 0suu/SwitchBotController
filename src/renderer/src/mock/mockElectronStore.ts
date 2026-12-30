@@ -51,6 +51,7 @@ export const createMockElectronStore = (): ElectronStoreAPI => {
         unsaved.delete(key);
         return { success: true };
       } catch {
+        unsaved.add(key);
         return { success: false, error: "Changes are only available in this tab" };
       }
     },

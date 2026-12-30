@@ -37,10 +37,12 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
   const maxControlWidth = dense ? 360 : 520;
   const command = customCommand.trim();
   const sensitiveInput = isInfraredRemote ? undefined : getSensitiveCommandInput(command);
-  const spec = sensitiveInput ?? definition?.commands?.find(item => item.command === command)?.parameter;
+  const declared = definition?.commands?.find(item => item.command === command);
+  const spec = sensitiveInput ?? declared?.parameter;
+  const noParameter = !isInfraredRemote && !!declared && !spec && declared.fixedParameter === undefined;
   const stationText = spec?.type === "text" && (command === "customPage" || command === "customQuote");
   // Switching from a quote to a single-line input must not send invisible line breaks.
-  const customParameter = stationText ? parameterInput : parameterInput.replace(/[\r\n]/g, "");
+  const customParameter = noParameter ? DEFAULT_PARAMETER : stationText ? parameterInput : parameterInput.replace(/[\r\n]/g, "");
 
   const handleSend = () => {
     // An empty page is an explicit clear request. Other commands use the API default.
@@ -130,6 +132,7 @@ export const CustomCommandControls: React.FC<DeviceControlProps> = ({
           label={t("Parameter")}
           size="small"
           value={customParameter}
+          disabled={noParameter}
           error={Boolean(parameterError)}
           helperText={parameterError || undefined}
           multiline={stationText}

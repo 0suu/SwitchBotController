@@ -193,6 +193,20 @@ describe("DeviceControls", () => {
     });
   });
 
+  it.each([
+    ["WeatherStation", "customQuote", "cancelCustom"],
+    ["Kata Friends", "mode", "backHome"],
+  ])("does not reuse previous input on parameterless %s commands", async (deviceType, from, to) => {
+    await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType })); });
+    const name = screen.getByRole("textbox", { name: "Command name" });
+    fireEvent.change(name, { target: { value: from } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter" }), { target: { value: "previous" } });
+    fireEvent.change(name, { target: { value: to } });
+    expect(screen.getByRole("textbox", { name: "Parameter" })).toBeDisabled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send custom command" })); });
+    expect(mockSendDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ command: to, parameter: DEFAULT_PARAMETER }));
+  });
+
   it.each(["customQuote", "customPage"])("preserves line breaks entered in %s when sending a quote", async initial => {
     await act(async () => { render(controls(createTestStore(), { ...mockDevice, deviceType: "WeatherStation" })); });
     const command = screen.getByRole("textbox", { name: "Command name" });

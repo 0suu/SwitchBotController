@@ -327,3 +327,13 @@ it("validates both mode and target humidity before changing the demo humidifier"
     expect((await status(id))?.mode).toBe(8);
   }
 });
+
+it("updates the original humidifier's output and auto mode in the demo", async () => {
+  const id = "mock-humidifier";
+  await demo.sendCommand(id, "setMode", 50);
+  expect(await status(id)).toMatchObject({ auto: false, nebulizationEfficiency: 50 });
+  await demo.sendCommand(id, "setMode", "auto");
+  expect(await status(id)).toMatchObject({ auto: true });
+  await demo.sendCommand(id, "setMode", 0);
+  expect(await status(id)).toMatchObject({ auto: false, nebulizationEfficiency: 0 });
+});

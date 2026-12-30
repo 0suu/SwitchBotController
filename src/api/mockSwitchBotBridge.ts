@@ -300,6 +300,10 @@ export const mockSwitchBotBridge = {
         if (spec?.type === "enum" && !enumAccepts(spec, parameter)) {
           return { success: false, error: "Invalid mode" };
         }
+        if (declared.key === "humidifier") {
+          status.auto = parameter === "auto";
+          if (typeof parameter === "number") status.nebulizationEfficiency = parameter;
+        }
         if (declared.key === "smartRadiator" && parameter !== 2) lastHeatingMode = parameter;
         if ("mode" in status) status.mode = parameter?.mode ?? parameter;
         break;
