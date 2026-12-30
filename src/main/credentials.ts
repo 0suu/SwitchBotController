@@ -71,7 +71,7 @@ export function createCredentialStore(
   let cached: Credentials | undefined;
   let clearFailed = false;
 
-  async function persist(value: Credentials | null, request: number) {
+  async function persist(value: Credentials | null, request: number, replacing = false) {
     let encrypted: string | undefined;
     if (value) {
       if (!await protection.available()) throw new Error("OS credential protection unavailable");
@@ -86,6 +86,8 @@ export function createCredentialStore(
     delete next.importLegacyCredentials;
     if (encrypted) next.protectedCredentials = encrypted;
     store.store = next;
+    // A read can have started during validation, before the replacement was committed.
+    if (replacing) generation++;
     clearFailed = false;
     cached = value ?? undefined;
   }
@@ -113,8 +115,8 @@ export function createCredentialStore(
       } else cached = value;
     } else {
       const source = config.importLegacyCredentials === true ? legacy?.read?.() : config;
-      if (source && (hasCredentialValue(source.apiToken) || hasCredentialValue(source.apiSecret))) {
-        const value = parseCredentials({ token: source.apiToken, secret: source.apiSecret });
+      if (config.importLegacyCredentials === true || hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
+        const value = parseCredentials({ token: source?.apiToken, secret: source?.apiSecret });
         await persist(value, request);
       }
     }
@@ -134,7 +136,7 @@ export function createCredentialStore(
   function has() {
     if (cached) return true;
     const config = store.store;
-    if (config.protectedCredentials !== undefined || hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
+    if (config.importLegacyCredentials === true || config.protectedCredentials !== undefined || hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
       return true;
     }
     try {
@@ -177,7 +179,7 @@ export function createCredentialStore(
       if (generation !== request) return { success: false, error: "Request superseded" };
       if (!reply.success || reply.data?.statusCode !== 100) return reply;
       if (!isDeviceList(reply.data.body)) return { success: false, error: "Invalid device list" };
-      await persist(value, request);
+      await persist(value, request, true);
       return reply;
     },
   };

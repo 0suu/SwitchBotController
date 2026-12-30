@@ -274,3 +274,29 @@ it("does not restore credentials when re-encryption finishes after an explicit c
   expect(disk.store).toEqual({ theme: "dark" });
   expect(await vault.read()).toBeUndefined();
 });
+
+it.each([false, true])("does not restore a delayed read across account replacement (re-encryption %s)", async shouldReEncrypt => {
+  let finish!: (value: { result: string; shouldReEncrypt: boolean }) => void;
+  const disk = { store: { protectedCredentials: "old" } };
+  const vault = createCredentialStore(disk, {
+    ...protect, decrypt: () => new Promise(resolve => { finish = resolve; }),
+  });
+  const replacing = vault.validate(candidate, async () => validated);
+  const stale = vault.read();
+  expect((await replacing).success).toBe(true);
+  finish({ result: JSON.stringify({ token: "old", secret: "previous" }), shouldReEncrypt });
+  await expect(stale).rejects.toThrow("superseded");
+  expect(await vault.read()).toEqual(candidate);
+  expect(await createCredentialStore(disk, protect).read()).toEqual(candidate);
+});
+
+it("can cancel an unfinished import when the old file has disappeared", async () => {
+  const disk = { store: { importLegacyCredentials: true } };
+  const old = { has: () => false, read: jest.fn().mockReturnValueOnce(undefined).mockReturnValue(legacy), clear: jest.fn() };
+  const vault = createCredentialStore(disk, protect, old);
+  expect(await vault.status()).toBe("incomplete");
+  expect(vault.has()).toBe(true);
+  await vault.clear();
+  expect(await createCredentialStore(disk, protect, old).read()).toBeUndefined();
+  expect(old.read).toHaveBeenCalledTimes(1);
+});

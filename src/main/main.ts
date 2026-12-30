@@ -101,30 +101,22 @@ function openSettings() {
   const newConfigPath = path.join(newUserDataPath, "switchbot-controller-config.json");
   const readLegacyConfig = () => readLegacyCredentialConfig(() => fs.readFileSync(oldConfigPath, "utf8"));
 
-  try {
-    const legacy = fs.statSync(newConfigPath, { throwIfNoEntry: false }) ? undefined : readLegacyConfig();
-    if (legacy) {
-      // Never duplicate v1.1 plaintext, even if the OS cannot encrypt it on this boot.
-      const { apiToken, apiSecret, ...preferences } = legacy;
-      if (hasCredentialValue(apiToken) || hasCredentialValue(apiSecret)) preferences.importLegacyCredentials = true;
-      fs.mkdirSync(newUserDataPath, { recursive: true });
-      fs.writeFileSync(newConfigPath, JSON.stringify(preferences), { flag: "wx", mode: 0o600 });
-      console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
-    }
-  } catch (error) {
-    // Creating an empty store here would permanently skip migration on the next startup.
-    console.error("[Main] Failed to migrate config:", error);
-    dialog.showErrorBox("SwitchBot Controller",
-      `Cannot open or migrate the settings. Check their contents and permissions before restarting.\n${newConfigPath}\n${oldConfigPath}`);
-    process.exit(1);
-  }
-
   let current: Store<AppSettings>;
   try {
-    current = new Store<AppSettings>({ schema, name: "switchbot-controller-config" });
-  } catch {
+    const legacy = fs.statSync(newConfigPath, { throwIfNoEntry: false }) ? undefined : readLegacyConfig();
+    let defaults: AppSettings | undefined;
+    if (legacy) {
+      // Let the store atomically initialize preferences without copying v1.1 plaintext.
+      const { apiToken, apiSecret, protectedCredentials, importLegacyCredentials, ...preferences } = legacy;
+      defaults = preferences as AppSettings;
+      if (hasCredentialValue(apiToken) || hasCredentialValue(apiSecret)) defaults.importLegacyCredentials = true;
+    }
+    current = new Store<AppSettings>({ schema, name: "switchbot-controller-config", defaults });
+  } catch (error) {
+    // Creating an empty store here would permanently skip migration on the next startup.
+    console.error("[Main] Failed to open or migrate settings:", error);
     dialog.showErrorBox("SwitchBot Controller",
-      `Cannot open the settings file. Check its contents and permissions before restarting.\n${newConfigPath}`);
+      `Cannot open or migrate the settings. Check their contents and permissions before restarting.\n${newConfigPath}\n${oldConfigPath}`);
     process.exit(1);
   }
   // Only inspect this exact legacy file. Do not open it as a writable Store during migration.
