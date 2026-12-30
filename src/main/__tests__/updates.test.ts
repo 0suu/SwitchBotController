@@ -83,3 +83,20 @@ it("recovers from a rejected download even without an error event", async () => 
   expect(updates.state().phase).toBe("error");
   expect(updates.canCheck()).toBe(true);
 });
+
+it.each(["rejected", "empty"])("ignores an earlier %s check after retry has started", async outcome => {
+  const updates = createUpdates("automatic", jest.fn());
+  let finish!: () => void;
+  const first = updates.check(() => new Promise((resolve, reject) => {
+    finish = () => outcome === "rejected" ? reject(Error("offline")) : resolve(null);
+  }));
+  updates.error();
+  await updates.check(async () => {
+    updates.available("2");
+    return {};
+  });
+  finish();
+  expect(await first).toBe(false);
+  updates.progress(25);
+  expect(updates.state()).toMatchObject({ phase: "downloading", percent: 25 });
+});

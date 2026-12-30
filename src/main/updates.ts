@@ -24,10 +24,10 @@ export function createUpdates(mode: UpdateMode, send: (state: UpdateState) => vo
         void result?.downloadPromise?.catch(() => {
           if (checkId === id && current.phase === "downloading") error();
         });
-        if (!result) error();
+        if (!result && id === checkId) error();
         return !!result;
       } catch {
-        error();
+        if (id === checkId) error();
         return false;
       }
     },

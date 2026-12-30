@@ -27,6 +27,7 @@ let networkRequests = 0;
 if (demo) {
   fs.writeFileSync(config, original);
   const updater = require("electron-updater").autoUpdater;
+  updater.checkForUpdates = () => assert.fail("Unexpected update check in demo");
   const listeners = updater.listenerCount("checking-for-update");
   app.once("browser-window-created", () => {
     assert.equal(updater.listenerCount("checking-for-update"), listeners);

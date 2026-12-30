@@ -62,6 +62,7 @@ jobs:
       - name: Verify unpacked application
         run: npx --no-install electron-builder --dir --publish never
       - name: Verify desktop demo isolation
+        shell: bash
         run: |
           npm run build:vite
           npm run test:desktop -- --demo
