@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
@@ -61,6 +61,7 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
   const error = useSelector(selectDevicesError);
   const isTokenValid = useSelector(selectIsTokenValidated);
   const apiTokenSet = useSelector(selectHasCredentials);
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderList, setReorderList] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -318,7 +319,27 @@ export const DeviceListScreen: React.FC<{ onDeviceSelect: (deviceId: string) => 
         initial="hidden"
         animate="visible"
       >
-        <Box sx={gridSx}>
+        <Box
+          sx={gridSx}
+          onMouseDownCapture={event => {
+            press.current = isReorderMode && (event.target as Element).closest("button")
+              ? { x: event.clientX, y: event.clientY, moved: false } : null;
+          }}
+          onMouseMoveCapture={event => {
+            // Chromium may issue a click without a native drag when a press returns to the button.
+            const start = press.current;
+            if (start && event.buttons === 1 && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
+              start.moved = true;
+            }
+          }}
+          onClickCapture={event => {
+            if (isReorderMode && event.detail > 0 && press.current?.moved) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            press.current = null;
+          }}
+        >
           <AnimatePresence>
             {(isReorderMode
               ? reorderList

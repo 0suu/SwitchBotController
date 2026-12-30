@@ -50,6 +50,12 @@ it("keeps controls and their draft on the same device throughout a reorder", asy
   expect(screen.getByRole("button", { name: "Room 0" })).toBeDisabled();
   const on = screen.getByRole("button", { name: "On" });
   expect(on).toBeEnabled();
+  fireEvent.mouseDown(on, { clientX: 10, clientY: 10 });
+  fireEvent.mouseMove(on, { clientX: 44, clientY: 10, buttons: 1 });
+  fireEvent.mouseMove(on, { clientX: 10, clientY: 10, buttons: 1 });
+  fireEvent.mouseUp(on);
+  fireEvent.click(on, { detail: 1 });
+  expect(send).not.toHaveBeenCalled();
   const target = screen.getByText("Room 1");
   color.select();
   fireEvent.dragStart(color, { dataTransfer: {} });

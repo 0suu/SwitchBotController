@@ -53,11 +53,11 @@ async function check() {
   await waitFor(`!!${bulb}?.querySelector('[role="img"][aria-label="Power: On"]')`);
   // Check both the row alignment and the percentage inside the battery body.
   const alignedIndicators = `(() => {
-    const centers = [...document.querySelectorAll('.MuiCard-root [role="img"]:is([aria-label="Power: On"], [aria-label="Power: Off"])')].map(badge => {
+    const centers = [...document.querySelectorAll('.MuiCard-root [role="img"].power')].map(badge => {
       const rect = badge.getBoundingClientRect();
       return rect.top + rect.height / 2 - badge.closest('.MuiCard-root').getBoundingClientRect().top;
     });
-    const batteries = [...document.querySelectorAll('.MuiCard-root [role="img"][aria-label^="Battery:"]')];
+    const batteries = [...document.querySelectorAll('.MuiCard-root [role="img"].battery')];
     return centers.length > 1 && Math.max(...centers) - Math.min(...centers) < 1 &&
       batteries.length > 0 && batteries.every(badge => {
         const body = badge.getBoundingClientRect();
@@ -114,6 +114,11 @@ async function check() {
     });
   })()`);
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
+  await click("デバイス");
+  await waitFor(alignedIndicators);
+  await waitFor(`[...document.querySelectorAll(".MuiChip-label")].every(
+    label => label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight
+  )`);
   assert.deepEqual(external, []);
   console.log("Web bundle passed device list, light control, settings, localization, and network isolation");
   clearTimeout(timeout);
