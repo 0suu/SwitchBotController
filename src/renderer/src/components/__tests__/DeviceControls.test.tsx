@@ -211,9 +211,7 @@ describe("DeviceControls", () => {
     fireEvent.mouseDown(selection);
     fireEvent.click(await screen.findByRole("option", { name: "Bedtime" }));
     fireEvent.click(screen.getByRole("button", { name: "Save assignment" }));
-    expect(window.electronStore.set).toHaveBeenCalledWith("nightLightSceneAssignments", {
-      [ceiling.deviceId]: "bedtime",
-    });
+    expect(store.getState().scenes.nightLightSceneMap).toEqual({ [ceiling.deviceId]: "bedtime" });
     expect(selection).toHaveTextContent("Bedtime");
     expect(screen.getByRole("button", { name: "Turn On Main Light" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Turn On Color Light" })).toBeInTheDocument();

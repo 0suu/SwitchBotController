@@ -131,19 +131,6 @@ function applyRateLimitWait(state: DeviceState) {
 
 const DEVICE_ORDER_STORAGE_KEY = "deviceOrder";
 
-const persistDeviceOrder = (order: string[]) => {
-  void window.electronStore
-    .set(DEVICE_ORDER_STORAGE_KEY, order)
-    .then((result) => {
-      if (result && !result.success) {
-        console.error("Failed to persist device order:", result.error || "Unknown error");
-      }
-    })
-    .catch((error) => {
-      console.error("Failed to persist device order:", error);
-    });
-};
-
 export const loadDeviceOrder = createAsyncThunk("devices/loadDeviceOrder", async () => {
   try {
     const stored = await window.electronStore.get(DEVICE_ORDER_STORAGE_KEY);
@@ -362,9 +349,7 @@ export const deviceSlice = createSlice({
       delete state.commandErrorByDevice[action.payload];
     },
     setDeviceOrder: (state, action: PayloadAction<string[]>) => {
-      const nextOrder = [...action.payload];
-      state.deviceOrder = nextOrder;
-      persistDeviceOrder(nextOrder);
+      state.deviceOrder = [...action.payload];
     },
   },
   extraReducers: (builder) => {

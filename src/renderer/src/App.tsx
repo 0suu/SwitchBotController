@@ -19,7 +19,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { ScenesScreen } from "./components/ScenesScreen";
 import { HideOnScroll } from "./components/HideOnScroll";
 import { EnvironmentStatusBar } from "./components/EnvironmentStatusBar";
-import { AppDispatch, RootState } from "./store/store";
+import { AppDispatch, retryFailedPreferenceSaves, RootState } from "./store/store";
 import { createAppTheme } from "./theme";
 import {
   loadApiCredentials,
@@ -50,7 +50,7 @@ function App() {
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
 
   const isTokenValid = useSelector(selectIsTokenValidated);
-  const { initialized, validationMessage, validationError, hasCredentials, authBusy, language } = useSelector((state: RootState) => state.settings);
+  const { initialized, validationMessage, validationError, hasCredentials, authBusy, language, unsavedPreferences } = useSelector((state: RootState) => state.settings);
   const pollingIntervalSetting = useSelector(selectPollingInterval); // In seconds
   const statusDeviceCount = useSelector(selectPollingDeviceCount);
   const effectivePollingInterval = getEffectivePollingIntervalSeconds(pollingIntervalSetting, statusDeviceCount);
@@ -210,6 +210,19 @@ function App() {
         </HideOnScroll>
         <Container component="main" maxWidth="lg" sx={{ flexGrow: 1, py: { xs: 2, md: 4 } }}>
           {isMockMode && <Alert severity="info" sx={{ mb: 2 }}>{t("Demo only")}</Alert>}
+          {unsavedPreferences && (
+            <Alert
+              severity="warning"
+              sx={{ mb: 2 }}
+              action={
+                <Button color="inherit" size="small" onClick={() => dispatch(retryFailedPreferenceSaves())}>
+                  {t("Retry save")}
+                </Button>
+              }
+            >
+              {t("Some settings could not be saved. They are active for this session only.")}
+            </Alert>
+          )}
           {!initialized ? <LinearProgress /> :
             !isTokenValid && validationError && validationMessage && currentView !== "settings" ?
               <Alert severity="error" action={<Button disabled={authBusy} onClick={() => dispatch(testApiCredentials())}>{t("Retry")}</Button>}>

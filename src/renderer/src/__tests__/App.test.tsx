@@ -3,9 +3,10 @@ import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { fireEvent, render, screen } from "@testing-library/react";
 import App from "../App";
-import settings from "../store/slices/settingsSlice";
+import settings, { setTheme } from "../store/slices/settingsSlice";
 import scenes from "../store/slices/sceneSlice";
 import devices from "../store/slices/deviceSlice";
+import { createPreferencePersistenceMiddleware } from "../store/store";
 
 const bridge = window.switchBotBridge as jest.Mocked<typeof window.switchBotBridge>;
 const preferences = window.electronStore as jest.Mocked<typeof window.electronStore>;
@@ -29,7 +30,11 @@ async function start(seconds: number, initialList = list) {
   return view;
 }
 
-beforeEach(() => { jest.clearAllMocks(); jest.useFakeTimers(); });
+beforeEach(() => {
+  jest.clearAllMocks();
+  preferences.set.mockReset().mockResolvedValue({ success: true });
+  jest.useFakeTimers();
+});
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 it("reuses the validated list and pauses polling while hidden, including repeated visibility changes", async () => {
@@ -164,4 +169,36 @@ it.each(["en", "ja"])("keeps a scene failure outside the button in %s", async la
   expect(error).toHaveAttribute("role", "alert");
   expect(button.nextElementSibling).toBe(error);
   expect(button).toHaveAccessibleName(name);
+});
+
+
+it("shows a localized save warning and clears it after Retry save succeeds", async () => {
+  const store = configureStore({
+    reducer: { devices, scenes, settings },
+    middleware: defaults => defaults().concat(createPreferencePersistenceMiddleware()),
+  });
+  preferences.getAll.mockResolvedValue({ pollingIntervalSeconds: 0, language: "ja" });
+  bridge.hasCredentials.mockResolvedValue(false);
+  await act(async () => { render(<Provider store={store}><App /></Provider>); });
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  preferences.set.mockRejectedValueOnce(new Error("disk full"));
+  await act(async () => {
+    store.dispatch(setTheme("light"));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const warning = "設定を保存できませんでした。このセッション中のみ有効です。";
+  expect(screen.getByText(warning)).toBeInTheDocument();
+  expect(store.getState().settings.theme).toBe("light");
+
+  preferences.set.mockResolvedValueOnce({ success: true });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "保存を再試行" }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(screen.queryByText(warning)).toBeNull();
+  expect(store.getState().settings.unsavedPreferences).toBe(false);
+  expect(preferences.set).toHaveBeenCalledWith("theme", "light");
+  expect(preferences.set).toHaveBeenCalledTimes(3); // Includes the startup last-view preference.
 });

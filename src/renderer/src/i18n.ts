@@ -92,6 +92,9 @@ const en: Dictionary = {
     "Configure how often the app automatically refreshes device status (in seconds). Set to 0 to disable automatic polling. Very short intervals may cause you to hit SwitchBot API rate limits. SwitchBot's API quota is roughly 10,000 calls per day.",
   "Interval (sec)": "Interval (sec)",
   Save: "Save",
+  "Retry save": "Retry save",
+  "Some settings could not be saved. They are active for this session only.":
+    "Some settings could not be saved. They are active for this session only.",
 
   // DeviceControls - common labels
   "Virtual Remote": "Virtual Remote",
@@ -272,6 +275,9 @@ const ja: Dictionary = {
     "デバイスステータスを自動更新する間隔（秒）を設定します。0 にすると自動ポーリングを無効にできます。間隔を短くしすぎると SwitchBot API のレート制限に達する可能性があります。SwitchBot の API 呼び出し上限は 1 日あたり約 1 万回です。",
   "Interval (sec)": "間隔（秒）",
   Save: "保存",
+  "Retry save": "保存を再試行",
+  "Some settings could not be saved. They are active for this session only.":
+    "設定を保存できませんでした。このセッション中のみ有効です。",
 
   // DeviceControls - common labels
   "Virtual Remote": "仮想リモコン",
