@@ -321,7 +321,7 @@ describe("device status state", () => {
     }
   });
 
-  it("runs one deferred post-command refresh after the backoff when periodic polling is disabled", async () => {
+  it.each(["before", "after"])("reads once after a 429 just %s a command without retrying the command", async when => {
     jest.useFakeTimers();
     const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
     const sendCommand = window.switchBotBridge.sendCommand as jest.Mock;
@@ -343,13 +343,15 @@ describe("device status state", () => {
         },
       });
       store.dispatch(setDevices([device("a")]));
-      await store.dispatch(fetchDeviceStatus("a"));
-      const retryAt = store.getState().devices.pollingRetryAt;
+      if (when === "before") await store.dispatch(fetchDeviceStatus("a"));
       await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+      await jest.advanceTimersByTimeAsync(0);
+      const retryAt = store.getState().devices.pollingRetryAt;
       expect(getStatus).toHaveBeenCalledTimes(1);
 
       await jest.advanceTimersByTimeAsync(retryAt - Date.now());
       expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(sendCommand).toHaveBeenCalledTimes(1);
       expect(store.getState().devices.deviceStatuses.a?.temperature).toBe(27);
       expect(store.getState().devices.pollRequestId).toBeNull();
     } finally {
@@ -732,6 +734,18 @@ describe("device status state", () => {
       deviceList: [device("new")], infraredRemoteList: [], deviceListRevision,
     }));
     expect(state.devices.map(d => d.deviceId)).toEqual(["new"]);
+  });
+
+  it("uses a successful validation when a later ordinary list failed", () => {
+    let state = deviceReducer(undefined, setDevices([device("old")]));
+    const deviceListRevision = state.deviceListRevision;
+    state = deviceReducer(state, fetchDevices.pending("later", undefined));
+    state = deviceReducer(state, fetchDevices.rejected(new Error(), "later", undefined, "offline"));
+    state = deviceReducer(state, sessionRefreshed({
+      deviceList: [device("new")], infraredRemoteList: [], deviceListRevision,
+    }));
+    expect(state.devices.map(item => item.deviceId)).toEqual(["new"]);
+    expect(state.error).toBeNull();
   });
 
   it("discards an old list response after a saved-credential refresh", () => {

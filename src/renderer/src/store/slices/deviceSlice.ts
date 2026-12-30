@@ -28,6 +28,7 @@ interface DeviceState {
   statusRequestIds: Record<string, string | undefined>;
   sessionGeneration: number;
   deviceListRevision: number;
+  appliedListRevision: number;
   deviceListRequestId: string | null;
   pollRequestId: string | null;
   pollingRetryAt: number;
@@ -46,6 +47,7 @@ const initialState: DeviceState = {
   statusRequestIds: {},
   sessionGeneration: 0,
   deviceListRevision: 0,
+  appliedListRevision: 0,
   deviceListRequestId: null,
   pollRequestId: null,
   pollingRetryAt: 0,
@@ -231,21 +233,22 @@ export const sendDeviceCommand = createAsyncThunk(
         dispatch(invalidateDeviceStatus({ deviceId, sessionGeneration }));
       } else if (latestDevices.sessionGeneration === sessionGeneration && target &&
           supportsDeviceStatus(target.deviceType, (target as any).isInfraredRemote) && (target as any).enableCloudService !== false) {
-        if (Date.now() < latestDevices.pollingRetryAt) {
-          dispatch(deferStatusRefresh({ deviceId, sessionGeneration, requestId }));
-          const refresh = () => {
-            const current = (getState() as RootState).devices;
-            if (current.deviceStatusMetadata[deviceId]?.deferredCommandId !== requestId) return;
-            // Another device can extend the wait before a suspended window gets its timer.
-            const remaining = current.pollingRetryAt - Date.now();
-            if (remaining > 0) window.setTimeout(refresh, remaining);
-            // A manual read may still be in flight at the deadline. Only a success cancels this retry.
-            else if (current.statusRequestIds[deviceId]) window.setTimeout(refresh, 500);
-            else dispatch(fetchDeviceStatus(deviceId));
-          };
-          refresh();
-        } else {
-          dispatch(fetchDeviceStatus(deviceId));
+        dispatch(prepareCommandRefresh({ deviceId, sessionGeneration, requestId }));
+        const refresh = () => {
+          const current = (getState() as RootState).devices;
+          if (current.deviceStatusMetadata[deviceId]?.deferredCommandId !== requestId) return;
+          const remaining = current.pollingRetryAt - Date.now();
+          if (remaining > 0) window.setTimeout(refresh, remaining);
+          // A manual read may still be in flight at the deadline. Only a success cancels this retry.
+          else if (current.statusRequestIds[deviceId]) window.setTimeout(refresh, 500);
+          else dispatch(fetchDeviceStatus(deviceId));
+        };
+        if (Date.now() < latestDevices.pollingRetryAt) refresh();
+        else {
+          // The read immediately after a command can itself be the first 429.
+          void dispatch(fetchDeviceStatus(deviceId)).then(action => {
+            if (fetchDeviceStatus.rejected.match(action) && (action.payload as StatusResult)?.rateLimited) refresh();
+          });
         }
       }
       return { deviceId, command, response };
@@ -346,7 +349,7 @@ export const deviceSlice = createSlice({
       if (state.sessionGeneration !== sessionGeneration) return;
       clearStatus(state, deviceId);
     },
-    deferStatusRefresh: (
+    prepareCommandRefresh: (
       state,
       action: PayloadAction<{ deviceId: string; sessionGeneration: number; requestId: string }>
     ) => {
@@ -359,7 +362,7 @@ export const deviceSlice = createSlice({
         ...previous,
         deferredCommandId: action.payload.requestId,
         lastFetched: previous?.lastFetched ?? null,
-        lastError: API_RATE_LIMIT_ERROR,
+        lastError: Date.now() < state.pollingRetryAt ? API_RATE_LIMIT_ERROR : previous?.lastError ?? null,
       };
     },
     beginPolledStatusRequest: (state, { payload }: PayloadAction<PolledRequest & { deviceId: string }>) => {
@@ -410,14 +413,17 @@ export const deviceSlice = createSlice({
         ...initialState,
         sessionGeneration: state.sessionGeneration + 1,
         deviceListRevision: state.deviceListRevision + 1,
+        appliedListRevision: state.deviceListRevision + 1,
         devices: action.payload ? normalizeDeviceList(action.payload) : [],
         deviceOrder: state.deviceOrder,
       }))
       .addCase(sessionRefreshed, (state, action) => {
-        if (state.deviceListRevision !== action.payload.deviceListRevision) return;
+        const revision = action.payload.deviceListRevision;
+        // A newer ordinary request may have failed. Prefer its list only if it actually succeeded.
+        if (revision < state.appliedListRevision) return;
         applyDeviceList(state, normalizeDeviceList(action.payload));
-        state.deviceListRequestId = null;
-        state.deviceListRevision += 1;
+        state.appliedListRevision = revision;
+        if (revision === state.deviceListRevision) state.deviceListRequestId = null;
       })
       .addCase(fetchDevices.pending, (state, action) => {
         state.error = null;
@@ -429,6 +435,7 @@ export const deviceSlice = createSlice({
         (state, action) => {
           if (action.payload.sessionGeneration !== state.sessionGeneration || state.deviceListRequestId !== action.meta.requestId) return;
           applyDeviceList(state, action.payload.devices);
+          state.appliedListRevision = state.deviceListRevision;
           state.deviceListRequestId = null;
         }
       )
@@ -500,7 +507,7 @@ export const {
   beginPolledStatusRequest,
   completePolledStatusRequest,
   endStatusPoll,
-  deferStatusRefresh,
+  prepareCommandRefresh,
   invalidateDeviceStatus,
 } = deviceSlice.actions;
 export const selectAllDevices = (state: RootState) => state.devices.devices;
