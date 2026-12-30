@@ -1,7 +1,7 @@
 // src/renderer/src/store/slices/__tests__/sceneSlice.test.ts
 import { configureStore } from "@reduxjs/toolkit";
 import settings from "../settingsSlice";
-import { sessionChanged } from "../../session";
+import { sessionChanged, sessionRefreshed } from "../../session";
 import scenesReducer, {
   fetchScenes,
   executeScene,
@@ -157,4 +157,21 @@ it("ignores scene responses and execution notices from a previous account", asyn
   await Promise.all([loading, executing, duplicate]);
   expect(bridge.executeScene).toHaveBeenCalledTimes(1);
   expect(store.getState().scenes).toMatchObject({ scenes: [], lastExecutedSceneId: null, executingById: {} });
+});
+
+it("preserves scene execution state and accepts its result after saved credentials are rechecked", () => {
+  let state = scenesReducer(undefined, executeScene.pending("execution", "scene-1"));
+  const generation = state.sessionGeneration;
+  state = scenesReducer(state, sessionRefreshed({ deviceList: [], infraredRemoteList: [], deviceListRevision: 0 }));
+  expect(state.sessionGeneration).toBe(generation);
+  expect(state.executingById).toEqual({ "scene-1": true });
+
+  state = scenesReducer(state, executeScene.rejected(
+    new Error("offline"),
+    "execution",
+    "scene-1",
+    { sceneId: "scene-1", error: "offline", sessionGeneration: generation }
+  ));
+  expect(state.executingById).toEqual({});
+  expect(state.executionErrorById["scene-1"]).toBe("offline");
 });

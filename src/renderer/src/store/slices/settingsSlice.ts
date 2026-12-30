@@ -3,7 +3,7 @@ import type { RootState, AppDispatch } from "../store";
 import { deviceListFrom, switchBotApi } from "../../../../api/apiClient";
 import { isMockMode } from "../../../../appMode";
 import { isValidPollingInterval as validInterval } from "../../devicePolling";
-import { sessionChanged } from "../session";
+import { sessionChanged, sessionRefreshed } from "../session";
 
 export interface SettingsState {
   hasCredentials: boolean;
@@ -63,6 +63,10 @@ const settingsSlice = createSlice({
       state.isTokenValidated = !!payload;
       state.hasCredentials = !!payload;
     });
+    builder.addCase(sessionRefreshed, state => {
+      state.isTokenValidated = true;
+      state.hasCredentials = true;
+    });
   },
 });
 
@@ -105,6 +109,7 @@ type AuthOperation = "load" | "retry" | "clear" | { token: string; secret: strin
 const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch, getState: () => RootState) => {
   const current = getState().settings;
   if (current.authBusy || (operation === "load" && current.initialized)) return false;
+  const deviceListRevision = getState().devices.deviceListRevision;
   dispatch(started());
   try {
     if (operation === "load") {
@@ -126,7 +131,8 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     const list = typeof operation === "object" && !isMockMode
       ? deviceListFrom(await window.switchBotBridge.validateCredentials(operation))
       : await switchBotApi.getDevices();
-    dispatch(sessionChanged(list));
+    if (operation === "retry") dispatch(sessionRefreshed({ ...list, deviceListRevision }));
+    else dispatch(sessionChanged(list));
     dispatch(finished({ message: isMockMode ? "Demo mode" : "Credentials validated" }));
     return true;
   } catch (error) {

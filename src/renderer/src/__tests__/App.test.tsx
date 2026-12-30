@@ -144,3 +144,24 @@ it.each(["success", "failure"])(
     expect(screen.queryByText("Old name")).toBeNull();
   }
 );
+
+it.each(["en", "ja"])("keeps a scene failure outside the button in %s", async language => {
+  const name = "Bedroom / 寝室 ".repeat(6).trim();
+  const warning = "Command outcome unknown. Check device before retrying.";
+  const store = configureStore({ reducer: { devices, scenes, settings } });
+  preferences.getAll.mockResolvedValue({ language, pollingIntervalSeconds: 0 });
+  preferences.get.mockImplementation(async key => key === "lastView" ? "scenes" : undefined);
+  bridge.hasCredentials.mockResolvedValue(true);
+  bridge.getDevices.mockResolvedValue({ success: true, data: { statusCode: 100, body: list } });
+  bridge.getScenes.mockResolvedValueOnce({ success: true, data: {
+    statusCode: 100, body: [{ sceneId: "night", sceneName: name }],
+  } });
+  bridge.executeScene.mockResolvedValueOnce({ success: false, error: warning });
+  await act(async () => { render(<Provider store={store}><App /></Provider>); });
+  const button = screen.getByRole("button", { name });
+  await act(async () => { fireEvent.click(button); });
+  const error = screen.getByText(language === "ja" ? /再試行する前に実機/ : warning);
+  expect(error).toHaveAttribute("role", "alert");
+  expect(button.nextElementSibling).toBe(error);
+  expect(button).toHaveAccessibleName(name);
+});
