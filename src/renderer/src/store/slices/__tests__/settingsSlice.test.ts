@@ -3,8 +3,8 @@ import settings, {
   loadApiCredentials, clearApiCredentials, validateAndSaveApiCredentials,
   setPollingInterval, testApiCredentials, setTheme
 } from "../settingsSlice";
-import devices from "../deviceSlice";
-import scenes from "../sceneSlice";
+import devices, { sendDeviceCommand } from "../deviceSlice";
+import scenes, { executeScene } from "../sceneSlice";
 
 const makeStore = () => configureStore({ reducer: { settings, devices, scenes } });
 const bridge = window.switchBotBridge as jest.Mocked<typeof window.switchBotBridge>;
@@ -60,6 +60,33 @@ it("recovers after a transient error, without deleting credentials", async () =>
   expect(store.getState().settings).toMatchObject({ hasCredentials: true, isTokenValidated: false, validationMessage: "offline" });
   await store.dispatch(testApiCredentials());
   expect(store.getState().settings.isTokenValidated).toBe(true);
+});
+
+it("refreshes saved credentials without clearing in-flight command and scene failures", async () => {
+  const store = makeStore();
+  await store.dispatch(loadApiCredentials());
+  const command = { deviceId: "meter", command: "turnOn" };
+  const generation = store.getState().devices.sessionGeneration;
+  store.dispatch(sendDeviceCommand.pending("command-1", command));
+  store.dispatch(executeScene.pending("scene-1-request", "scene-1"));
+
+  bridge.getDevices.mockResolvedValueOnce({
+    success: true,
+    data: { statusCode: 100, body: {
+      deviceList: [{ deviceId: "meter", deviceName: "Updated meter", deviceType: "Meter" }],
+      infraredRemoteList: [],
+    } },
+  });
+  expect(await store.dispatch(testApiCredentials())).toBe(true);
+  expect(store.getState().devices.sessionGeneration).toBe(generation);
+  expect(store.getState().devices.devices[0].deviceName).toBe("Updated meter");
+  expect(store.getState().devices.commandSendingByDevice.meter).toBe(1);
+  expect(store.getState().scenes.executingById["scene-1"]).toBe(true);
+
+  store.dispatch(sendDeviceCommand.rejected(new Error("command offline"), "command-1", command));
+  store.dispatch(executeScene.rejected(new Error("scene offline"), "scene-1-request", "scene-1"));
+  expect(store.getState().devices.commandErrorByDevice.meter).toBe("command offline");
+  expect(store.getState().scenes.executionErrorById["scene-1"]).toBe("scene offline");
 });
 
 it("keeps legacy pins on failed migration and rejects invalid intervals", async () => {

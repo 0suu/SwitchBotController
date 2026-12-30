@@ -1,5 +1,5 @@
 import { AnyDevice, DeviceStatusResponseBody } from "../../../../../api/types";
-import { sessionChanged } from "../../session";
+import { sessionChanged, sessionRefreshed } from "../../session";
 import { configureStore } from "@reduxjs/toolkit";
 import deviceReducer, {
   API_RATE_LIMIT_ERROR,
@@ -143,6 +143,64 @@ describe("device status state", () => {
     expect(state.deviceStatusMetadata.a?.lastError).toBe("offline");
   });
 
+  it("shares detail 429 backoff and defers a command refresh until the next batch", async () => {
+    let now = Date.now();
+    const dateNow = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const getStatus = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    getStatus.mockReset().mockImplementation(async (id: string) => ({
+      success: true,
+      data: { statusCode: 100, body: status(id, id === "a" ? 20 : 21) },
+    }));
+    getStatus.mockResolvedValueOnce({ success: false, status: 429, error: "Rate limited" });
+    (window.switchBotBridge.sendCommand as jest.Mock).mockReset().mockResolvedValue({
+      success: true,
+      data: { statusCode: 100, message: "OK", body: {} },
+    });
+    try {
+      const store = configureStore({
+        reducer: {
+          devices: deviceReducer,
+          settings: () => ({ isTokenValidated: true }),
+          scenes: () => ({}),
+        },
+      });
+      store.dispatch(setDevices([device("a"), device("b")]));
+
+      const detail = await store.dispatch(fetchDeviceStatus("a"));
+      expect(fetchDeviceStatus.rejected.match(detail)).toBe(true);
+      expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBe(API_RATE_LIMIT_ERROR);
+      expect(store.getState().devices.pollingRetryAt).toBeGreaterThan(Date.now());
+      expect(store.getState().devices.pollRateLimitAttempts).toBe(1);
+
+      // Explicit refresh remains available during the shared wait.
+      await store.dispatch(fetchDeviceStatus("a"));
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(store.getState().devices.pollRateLimitAttempts).toBe(1);
+
+      const retryAt = store.getState().devices.pollingRetryAt;
+      await store.dispatch(sendDeviceCommand({ deviceId: "a", command: "turnOn" }));
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(store.getState().devices.pollingRetryAt).toBe(retryAt);
+      expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBe(API_RATE_LIMIT_ERROR);
+
+      now = retryAt + 1;
+      await store.dispatch(pollAllDeviceStatuses());
+      expect(getStatus).toHaveBeenCalledTimes(4);
+      expect(getStatus.mock.calls.slice(2).map(([id]) => id)).toEqual(["a", "b"]);
+      expect(store.getState().devices.pollingRetryAt).toBe(0);
+    } finally {
+      dateNow.mockRestore();
+      getStatus.mockReset().mockResolvedValue({
+        success: true,
+        data: { statusCode: 100, body: {} },
+      });
+      (window.switchBotBridge.sendCommand as jest.Mock).mockReset().mockResolvedValue({
+        success: true,
+        data: { statusCode: 100, message: "OK", body: {} },
+      });
+    }
+  });
+
   it("applies only the poll generation that still owns each device request", () => {
     let state = deviceReducer(undefined, setDevices([device("a")]));
     state = deviceReducer(state, pollAllDeviceStatuses.pending("poll-1", undefined));
@@ -198,6 +256,20 @@ describe("device status state", () => {
     state = deviceReducer(state, endStatusPoll("healthy"));
     expect(state.pollRateLimitAttempts).toBe(0);
     expect(state.pollingRetryAt).toBe(0);
+  });
+
+  it.each([null, undefined, "offline"])("finishes polling other devices after an unstructured rejection (%s)", async reason => {
+    const get = window.switchBotBridge.getDeviceStatus as jest.Mock;
+    get.mockReset().mockRejectedValueOnce(reason).mockImplementation(async (id: string) => ({
+      success: true, data: { statusCode: 100, body: status(id, 25) },
+    }));
+    const store = configureStore({ reducer: { devices: deviceReducer, settings: () => ({ isTokenValidated: true }) } });
+    store.dispatch(setDevices(["a", "b", "c", "d"].map(id => device(id))));
+    await store.dispatch(pollAllDeviceStatuses());
+    expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBe("Polling failed");
+    expect(store.getState().devices.deviceStatuses.d?.temperature).toBe(25);
+    await store.dispatch(pollAllDeviceStatuses());
+    expect(store.getState().devices.deviceStatusMetadata.a?.lastError).toBeNull();
   });
 
   function startPoll(ids: string[]) {
@@ -388,6 +460,50 @@ describe("device status state", () => {
     expect(state.deviceStatuses).toEqual({});
     expect(state.statusRequestIds).toEqual({});
     expect(state.deviceStatusMetadata).toEqual({});
+  });
+
+  it("keeps the session generation and active status request during a saved-credential refresh", () => {
+    let state = deviceReducer(undefined, setDevices([device("a")]));
+    state = deviceReducer(state, fetchDeviceStatus.pending("active-status", "a"));
+    const generation = state.sessionGeneration;
+    state = deviceReducer(state, sessionRefreshed({
+      deviceList: [{ ...device("a"), deviceName: "Updated name" }],
+      infraredRemoteList: [],
+    }));
+
+    expect(state.sessionGeneration).toBe(generation);
+    expect(state.devices[0].deviceName).toBe("Updated name");
+    expect(state.statusRequestIds.a).toBe("active-status");
+  });
+
+  it("discards an old list response after a saved-credential refresh", () => {
+    let state = deviceReducer(undefined, setDevices([device("a")]));
+    state = deviceReducer(state, fetchDevices.pending("slow-list", undefined));
+    state = deviceReducer(state, sessionRefreshed({
+      deviceList: [{ ...device("a"), deviceName: "Fresh list" }],
+      infraredRemoteList: [],
+    }));
+    state = deviceReducer(state, fetchDevices.fulfilled(
+      { devices: [device("stale")], sessionGeneration: 1 }, "slow-list", undefined
+    ));
+
+    expect(state.deviceListRequestId).toBeNull();
+    expect(state.devices.map(item => item.deviceName)).toEqual(["Fresh list"]);
+  });
+
+  it("does not start a rate-limit wait from a stale account status response", () => {
+    let state = deviceReducer(undefined, setDevices([device("a")]));
+    state = deviceReducer(state, fetchDeviceStatus.pending("old-status", "a"));
+    state = deviceReducer(state, sessionChanged(null));
+    state = deviceReducer(state, fetchDeviceStatus.rejected(
+      new Error("Rate limited"),
+      "old-status",
+      "a",
+      { deviceId: "a", error: API_RATE_LIMIT_ERROR, rateLimited: true, sessionGeneration: 1 }
+    ));
+
+    expect(state.pollingRetryAt).toBe(0);
+    expect(state.pollRateLimitAttempts).toBe(0);
   });
 
   it("normalizes remotes identically on validation and refresh, preserving the saved order on logout", async () => {

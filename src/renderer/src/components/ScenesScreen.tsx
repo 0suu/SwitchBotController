@@ -399,23 +399,17 @@ export const ScenesScreen: React.FC = () => {
                               {scene.sceneName || t("Unnamed Scene")}
                             </Typography>
                           )}
-                          {sceneError && (
-                            <Typography
-                              variant="caption"
-                              color="error"
-                              sx={{
-                                position: "absolute",
-                                bottom: 8,
-                                left: 0,
-                                right: 0,
-                                textAlign: "center",
-                                px: 1,
-                              }}
-                            >
-                              {t(sceneError)}
-                            </Typography>
-                          )}
                         </Button>
+                        {sceneError && (
+                          <Typography
+                            role="alert"
+                            variant="caption"
+                            color="error"
+                            sx={{ display: "block", mt: 0.5, overflowWrap: "anywhere" }}
+                          >
+                            {t(sceneError)}
+                          </Typography>
+                        )}
                       </Box>
                     </motion.div>
                   );
