@@ -6,7 +6,7 @@ import { createUpdates, type UpdateMode } from "./updates";
 import { restoreBounds } from "./bounds";
 import fs from "fs";
 import Store from "electron-store";
-import { createCredentialStore, type Credentials } from "./credentials";
+import { createCredentialStore, hasCredentialValue, readLegacyCredentialConfig, type Credentials } from "./credentials";
 import { requestCloud } from "./cloud";
 import { autoUpdater } from "electron-updater";
 
@@ -98,14 +98,16 @@ function openSettings() {
   const oldUserDataPath = path.join(path.dirname(newUserDataPath), "app");
   const oldConfigPath = path.join(oldUserDataPath, "switchbot-client-config.json");
   const newConfigPath = path.join(newUserDataPath, "switchbot-controller-config.json");
-  if (fs.existsSync(oldConfigPath) && !fs.existsSync(newConfigPath)) {
-    try {
+  const readLegacyConfig = () => readLegacyCredentialConfig(() => fs.readFileSync(oldConfigPath, "utf8"));
+
+  try {
+    if (!fs.statSync(newConfigPath, { throwIfNoEntry: false }) && readLegacyConfig()) {
       fs.mkdirSync(newUserDataPath, { recursive: true });
-      fs.copyFileSync(oldConfigPath, newConfigPath);
+      fs.copyFileSync(oldConfigPath, newConfigPath, fs.constants.COPYFILE_EXCL);
       console.log("[Main] Migrated config from", oldConfigPath, "to", newConfigPath);
-    } catch (error) {
-      console.error("[Main] Failed to migrate config:", error);
     }
+  } catch (error) {
+    console.error("[Main] Failed to migrate config:", error);
   }
 
   const current = new Store<AppSettings>({
@@ -113,23 +115,14 @@ function openSettings() {
     name: "switchbot-controller-config", // Name of the config file (without extension)
   });
   // Only inspect this exact legacy file. Do not open it as a writable Store during migration.
-  function hasLegacyCredentials() {
-    if (!fs.existsSync(oldConfigPath)) return false;
-    const config = JSON.parse(fs.readFileSync(oldConfigPath, "utf8"));
-    if (!config || typeof config !== "object" || Array.isArray(config)) throw Error("Invalid legacy settings");
-    return Object.hasOwn(config, "apiToken") || Object.hasOwn(config, "apiSecret");
-  }
   const legacyCredentials = {
     has() {
-      try {
-        return hasLegacyCredentials();
-      } catch {
-        // An unreadable legacy file must not prevent startup.
-        return false;
-      }
+      const legacy = readLegacyConfig();
+      return !!legacy && (hasCredentialValue(legacy.apiToken) || hasCredentialValue(legacy.apiSecret));
     },
     clear() {
-      if (!hasLegacyCredentials()) return;
+      const legacyConfig = readLegacyConfig();
+      if (!legacyConfig || (!Object.hasOwn(legacyConfig, "apiToken") && !Object.hasOwn(legacyConfig, "apiSecret"))) return;
       const legacy = new Store<AppSettings>({ name: "switchbot-client-config", cwd: oldUserDataPath });
       const next = legacy.store;
       delete next.apiToken;
@@ -274,7 +267,7 @@ function registerDesktopHandlers(
       await credentials.clear();
       return { success: true };
     } catch {
-      return { success: false, error: "Cannot clear saved credentials" };
+      return { success: false, error: "Could not clear credentials from every settings file. Retry the clear action." };
     }
   });
   async function cloud(url: string, body?: unknown) {

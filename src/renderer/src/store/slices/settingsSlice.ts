@@ -126,7 +126,9 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     }
     if (operation === "clear" && !isMockMode) {
       const result = await window.switchBotBridge.clearCredentials();
-      if (!result.success) throw new Error(result.error || "Cannot clear saved credentials");
+      if (!result.success) {
+        throw new Error(result.error || "Could not clear credentials from every settings file. Retry the clear action.");
+      }
       dispatch(sessionChanged(null));
       dispatch(finished({ message: "Credentials cleared" }));
       return true;
@@ -138,6 +140,11 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
     dispatch(finished({ message: isMockMode ? "Demo mode" : "Credentials validated" }));
     return true;
   } catch (error) {
+    if (operation === "clear" && !isMockMode) {
+      // A partial clear must not keep an authenticated device session active.
+      dispatch(sessionChanged(null));
+      dispatch(restored({ incompleteCredentials: true }));
+    }
     dispatch(finished({ error: error instanceof Error ? error.message : "Validation failed" }));
     return false;
   }

@@ -5,12 +5,49 @@ export interface Credentials {
   secret: string;
 }
 
+const nonBlankString = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
+
+export const hasCredentialValue = (value: unknown) =>
+  value !== undefined && !(typeof value === "string" && value.trim() === "");
+
+function parseCredentials(value: unknown): Credentials {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid saved credentials");
+  }
+  const { token, secret } = value as Record<string, unknown>;
+  if (!nonBlankString(token) || !nonBlankString(secret)) {
+    throw new Error("Invalid saved credentials");
+  }
+  return { token: token.trim(), secret: secret.trim() };
+}
+
 interface Config {
   apiToken?: string;
   apiSecret?: string;
   protectedCredentials?: string;
 }
 export type CredentialStatus = "none" | "incomplete" | "ready";
+
+export function readLegacyCredentialConfig(readFile: () => string): Record<string, unknown> | undefined {
+  let text: string;
+  try {
+    text = readFile();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  let config: unknown;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    throw new Error("Invalid legacy settings");
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new Error("Invalid legacy settings");
+  }
+  return config as Record<string, unknown>;
+}
 
 interface LegacyCredentialStore {
   has(): boolean;
@@ -52,10 +89,12 @@ export function createCredentialStore(
     if (cached) return cached;
     const request = generation;
     const config = store.store;
-    if (config.protectedCredentials) {
+    if (config.protectedCredentials !== undefined) {
+      if (typeof config.protectedCredentials !== "string" || !config.protectedCredentials.trim()) {
+        throw new Error("Invalid saved credentials");
+      }
       const decrypted = await protection.decrypt(Buffer.from(config.protectedCredentials, "base64"));
-      const value = JSON.parse(decrypted.result);
-      if (!value?.token || !value?.secret) throw new Error("Invalid saved credentials");
+      const value = parseCredentials(JSON.parse(decrypted.result));
       if (request !== generation) throw new Error("Request superseded");
       if (decrypted.shouldReEncrypt) {
         try {
@@ -66,28 +105,55 @@ export function createCredentialStore(
           cached = value;
         }
       } else cached = value;
-    } else if (config.apiToken && config.apiSecret) {
-      await persist({ token: config.apiToken, secret: config.apiSecret }, request);
+    } else if (hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
+      const value = parseCredentials({ token: config.apiToken, secret: config.apiSecret });
+      await persist(value, request);
     }
     return cached;
   }
 
-  function status(): CredentialStatus {
+  async function status(): Promise<CredentialStatus> {
+    try {
+      if (await read()) return "ready";
+      return legacy?.has() ? "incomplete" : "none";
+    } catch {
+      // Unreadable settings still need an option to clear or replace credentials.
+      return "incomplete";
+    }
+  }
+
+  function has() {
+    if (cached) return true;
     const config = store.store;
-    if (config.protectedCredentials || (config.apiToken && config.apiSecret)) return "ready";
-    if (config.apiToken || config.apiSecret || legacy?.has()) return "incomplete";
-    return "none";
+    if (config.protectedCredentials !== undefined || hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
+      return true;
+    }
+    try {
+      return legacy?.has() ?? false;
+    } catch {
+      return true;
+    }
   }
 
   return {
     read,
     status,
-    has: () => status() !== "none",
+    has,
     async clear() {
       const request = ++generation;
+      let failed = false;
+      try {
+        await persist(null, request);
+      } catch {
+        failed = true;
+      }
       // Old v1.1 settings are only touched after the user explicitly clears credentials.
-      legacy?.clear();
-      await persist(null, request);
+      try {
+        legacy?.clear();
+      } catch {
+        failed = true;
+      }
+      if (failed) throw new Error("Cannot clear all saved credentials");
     },
     async validate(candidate: Credentials, list: (value: Credentials) => Promise<ApiReply>): Promise<ApiReply> {
       const request = ++generation;

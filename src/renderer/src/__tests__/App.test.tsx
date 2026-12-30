@@ -163,6 +163,28 @@ it("allows incomplete credentials to be cleared but never retries them", async (
   }
 });
 
+it("drops the active session and leaves clear enabled after a partial credential cleanup", async () => {
+  const clearError = "Could not clear credentials from every settings file. Retry the clear action.";
+  bridge.credentialStatus = jest.fn().mockResolvedValue("incomplete");
+  bridge.clearCredentials.mockResolvedValueOnce({ success: false, error: clearError });
+  try {
+    await start(0);
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    const clear = screen.getByRole("button", { name: "Clear Stored Credentials" });
+    expect(clear).toBeEnabled();
+
+    await act(async () => { fireEvent.click(clear); });
+    expect(screen.getByText(clearError)).toBeInTheDocument();
+    expect(clear).toBeEnabled();
+    expect(bridge.getDevices).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(clear); });
+    expect(clear).toBeDisabled();
+  } finally {
+    delete bridge.credentialStatus;
+  }
+});
+
 it("offers Settings instead of retry after an unsuccessful first save", async () => {
   bridge.hasCredentials.mockResolvedValueOnce(false);
   bridge.validateCredentials.mockResolvedValueOnce({ success: false, error: "Unauthorized" });

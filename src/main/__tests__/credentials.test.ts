@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { createCredentialStore } from "../credentials";
+import { createCredentialStore, readLegacyCredentialConfig } from "../credentials";
 
 const protect = {
   available: async () => true,
@@ -9,6 +9,14 @@ const protect = {
 const legacy = { apiToken: "old", apiSecret: "secret", theme: "light" };
 const candidate = { token: "new", secret: "test" };
 const validated = { success: true, data: { statusCode: 100, body: { deviceList: [] } } };
+
+it("treats only ENOENT as a missing legacy config and surfaces access errors", () => {
+  const missing = Object.assign(new Error("missing"), { code: "ENOENT" });
+  const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
+  expect(readLegacyCredentialConfig(() => { throw missing; })).toBeUndefined();
+  expect(() => readLegacyCredentialConfig(() => { throw denied; })).toThrow(denied);
+  expect(() => readLegacyCredentialConfig(() => "{broken")).toThrow("Invalid legacy settings");
+});
 
 it("migrates the pair atomically and reads back protected values", async () => {
   const disk = { store: { ...legacy } };
@@ -78,12 +86,12 @@ it("exposes incomplete credentials for clearing, and clears only the legacy cred
   };
   const disk: { store: { theme: string; apiToken?: string; apiSecret?: string; protectedCredentials?: string } } = { store: { theme: "dark" } };
   const vault = createCredentialStore(disk, protect, legacy);
-  expect(vault.status()).toBe("incomplete");
+  expect(await vault.status()).toBe("incomplete");
   expect(vault.has()).toBe(true);
   expect(await vault.read()).toBeUndefined();
 
   await vault.clear();
-  expect(vault.status()).toBe("none");
+  expect(await vault.status()).toBe("none");
   expect(vault.has()).toBe(false);
   expect(disk.store).toEqual({ theme: "dark" });
   expect(legacyStore).toEqual({ theme: "light" });
@@ -98,7 +106,7 @@ it("keeps legacy credentials intact when replacing credentials without clearing"
   const disk = { store: {} as { apiToken?: string; apiSecret?: string; protectedCredentials?: string; theme?: string } };
   const vault = createCredentialStore(disk, protect, legacy);
   await vault.validate(candidate, async () => validated);
-  expect(vault.status()).toBe("ready");
+  expect(await vault.status()).toBe("ready");
   expect(legacyStore).toEqual({ apiToken: "old-token", apiSecret: "old-secret", theme: "light" });
 });
 
@@ -117,7 +125,7 @@ it("uses readable re-encryption values for this session if migration storage fai
   });
 
   expect(await vault.read()).toEqual(candidate);
-  expect(vault.status()).toBe("ready");
+  expect(await vault.status()).toBe("ready");
   expect(await vault.read()).toEqual(candidate);
   expect(disk.store).toEqual({ protectedCredentials: protectedData, theme: "dark" });
 
@@ -130,10 +138,93 @@ it.each([
   [{ apiToken: "legacy-token" }, "incomplete"],
   [{ apiSecret: "legacy-secret" }, "incomplete"],
   [{}, "none"],
-] as const)("classifies local credentials as %s", (config, expected) => {
+] as const)("classifies local credentials as %s", async (config, expected) => {
   const vault = createCredentialStore({ store: config }, protect);
-  expect(vault.status()).toBe(expected);
+  expect(await vault.status()).toBe(expected);
   expect(vault.has()).toBe(expected !== "none");
+});
+
+it.each([
+  [{ apiToken: "", apiSecret: "" }, "none"],
+  [{ apiToken: "  ", apiSecret: "\t" }, "none"],
+  [{ apiToken: "token", apiSecret: " " }, "incomplete"],
+  [{ apiToken: " ", apiSecret: "secret" }, "incomplete"],
+] as const)("does not treat blank or partial plaintext credentials as ready: %s", async (config, expected) => {
+  const vault = createCredentialStore({ store: config }, protect);
+  expect(await vault.status()).toBe(expected);
+  if (expected === "none") expect(await vault.read()).toBeUndefined();
+  else await expect(vault.read()).rejects.toThrow("Invalid saved credentials");
+});
+
+it.each([
+  "{invalid",
+  JSON.stringify({ token: "token", secret: " " }),
+  JSON.stringify({ token: "token" }),
+])("classifies malformed protected credentials as incomplete: %s", async decryptedText => {
+  const disk = { store: { protectedCredentials: Buffer.from("protected").toString("base64") } };
+  const vault = createCredentialStore(disk, {
+    ...protect,
+    decrypt: async () => ({ result: decryptedText, shouldReEncrypt: false }),
+  });
+  expect(await vault.status()).toBe("incomplete");
+  expect(vault.has()).toBe(true);
+  await expect(vault.read()).rejects.toThrow();
+});
+
+it("classifies protected credentials as incomplete when decryption fails", async () => {
+  const vault = createCredentialStore(
+    { store: { protectedCredentials: "invalid-protected-value" } },
+    { ...protect, decrypt: async () => { throw new Error("decrypt failed"); } }
+  );
+  expect(await vault.status()).toBe("incomplete");
+  expect(vault.has()).toBe(true);
+});
+
+it("keeps a valid saved credential pair retryable after a cloud request fails", async () => {
+  const disk = { store: { protectedCredentials: Buffer.from(JSON.stringify(candidate)).toString("base64") } };
+  const vault = createCredentialStore(disk, protect);
+  expect(await vault.status()).toBe("ready");
+  const failed = await vault.validate(candidate, async () => ({ success: false, error: "offline" }));
+  expect(failed.success).toBe(false);
+  expect(await vault.status()).toBe("ready");
+  expect(await vault.read()).toEqual(candidate);
+});
+
+it("attempts legacy cleanup even after current credential cleanup succeeds, and reports partial failure", async () => {
+  const disk = { store: { protectedCredentials: Buffer.from(JSON.stringify(candidate)).toString("base64"), theme: "dark" } };
+  let legacyStillPresent = true;
+  const legacy = {
+    has: () => legacyStillPresent,
+    clear: () => { throw new Error("legacy settings are read only"); },
+  };
+  const vault = createCredentialStore(disk, protect, legacy);
+  await expect(vault.clear()).rejects.toThrow("Cannot clear all saved credentials");
+  expect(disk.store).toEqual({ theme: "dark" });
+  expect(await vault.status()).toBe("incomplete");
+  expect(vault.has()).toBe(true);
+});
+
+it("attempts legacy cleanup even when current credential cleanup fails", async () => {
+  let clearLegacy = false;
+  const disk = {
+    get store() { return { protectedCredentials: Buffer.from(JSON.stringify(candidate)).toString("base64") }; },
+    set store(_value: { apiToken?: string; apiSecret?: string; protectedCredentials?: string }) {
+      throw new Error("current settings are read only");
+    },
+  };
+  const legacy = { has: () => true, clear: () => { clearLegacy = true; } };
+  const vault = createCredentialStore(disk, protect, legacy);
+  await expect(vault.clear()).rejects.toThrow("Cannot clear all saved credentials");
+  expect(clearLegacy).toBe(true);
+  expect(vault.has()).toBe(true);
+});
+
+it("treats an unreadable legacy settings file as present so it can be replaced or cleared", async () => {
+  const eacces = Object.assign(new Error("permission denied"), { code: "EACCES" });
+  const legacy = { has: () => { throw eacces; }, clear: () => undefined };
+  const vault = createCredentialStore({ store: {} }, protect, legacy);
+  expect(await vault.status()).toBe("incomplete");
+  expect(vault.has()).toBe(true);
 });
 
 
