@@ -60,6 +60,12 @@ async function check() {
     return centers.length > 1 && Math.max(...centers) - Math.min(...centers) < 1;
   })()`;
   await waitFor(alignedPower);
+  await waitFor(`(() => {
+    const label = [...document.querySelectorAll(".MuiChip-label")].find(
+      el => el.textContent === "Main Light Color Temperature: 4000K"
+    );
+    return label && label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight;
+  })()`);
   assert.equal(await web.executeJavaScript('typeof window.require'), "undefined");
   assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=search]").length'), 0);
   await web.executeJavaScript(`Array.from(${bulb}.querySelectorAll("button")).find(b => b.textContent === "Off").click()`);
@@ -83,8 +89,18 @@ async function check() {
   await waitFor('document.body.innerText.includes("Polling Interval")');
   assert.equal(await web.executeJavaScript('document.querySelectorAll("input[type=password]").length'), 0);
   await web.executeJavaScript('window.electronStore.set("language", "ja")');
+  await web.executeJavaScript('window.electronStore.set("pinnedEnvironmentDeviceIds", ["mock-meterCo2", "mock-plugMiniJp"])');
   await window.loadURL(origin);
   await waitFor('document.documentElement.lang === "ja" && document.body.innerText.includes("ポーリング間隔")');
+  await waitFor(`(() => {
+    const pin = document.querySelector("header button[aria-haspopup=menu]");
+    if (!pin?.textContent.includes("600 ppm") || !pin.textContent.includes("+1")) return false;
+    const bounds = pin.getBoundingClientRect();
+    return [...pin.querySelectorAll(".MuiTypography-root")].every(value => {
+      const rect = value.getBoundingClientRect();
+      return value.scrollWidth <= value.clientWidth && rect.left >= bounds.left && rect.right <= bounds.right;
+    });
+  })()`);
   await waitFor("document.documentElement.scrollWidth <= window.innerWidth");
   assert.deepEqual(external, []);
   console.log("Web bundle passed device list, light control, settings, localization, and network isolation");
