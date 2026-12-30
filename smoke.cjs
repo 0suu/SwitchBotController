@@ -23,11 +23,11 @@ const timeout = setTimeout(() => { console.error("Electron smoke test timed out"
 
 const config = path.join(profile, "switchbot-controller-config.json");
 const original = JSON.stringify({ pinnedEnvironmentDeviceId: "old", apiToken: "sample", apiSecret: "sample" });
+const readFile = fs.readFileSync;
 let cloudCalls = 0;
 let networkRequests = 0;
 if (demo) {
   fs.writeFileSync(config, original);
-  const readFile = fs.readFileSync;
   fs.readFileSync = function (file, ...args) {
     if (file === config) {
       console.error("Demo accessed the normal settings file");
@@ -43,7 +43,6 @@ if (demo) {
   };
   const listeners = updater.listenerCount("checking-for-update");
   app.once("browser-window-created", () => {
-    fs.readFileSync = readFile;
     assert.equal(updater.listenerCount("checking-for-update"), listeners);
   });
   require("./dist_electron/src/main/cloud.js").requestCloud = async () => {
@@ -87,7 +86,7 @@ app.once("browser-window-created", (_event, win) => {
         assert.equal(await web.executeJavaScript("typeof window.autoUpdater"), "undefined");
         assert.equal(cloudCalls, 0);
         assert.equal(networkRequests, 0);
-        assert.equal(fs.readFileSync(config, "utf8"), original);
+        assert.equal(readFile(config, "utf8"), original);
         console.log("Packaged demo isolation smoke test passed");
         return app.exit(0);
       }

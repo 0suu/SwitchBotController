@@ -79,10 +79,11 @@ const schema = {
 const rendererDir = path.join(app.getAppPath(), "dist_renderer");
 const useDevServer = !app.isPackaged && process.env.NODE_ENV === "development";
 function isDemoRenderer() {
-  if (useDevServer) return process.env.VITE_APP_MODE === "mock";
+  const file = useDevServer ? path.join(app.getAppPath(), "build", "dev-app-mode") : path.join(rendererDir, "app-mode");
   try {
-    const mode = fs.readFileSync(path.join(rendererDir, "app-mode"), "utf8");
-    if (mode === "mock" || mode === "desktop") return mode === "mock";
+    const mode = fs.readFileSync(file, "utf8");
+    if (mode === "mock") return true;
+    if (mode === "desktop" && (!useDevServer || process.env.VITE_APP_MODE !== "mock")) return false;
   } catch {
     // Do not fall back to a real profile if the renderer bundle is incomplete.
   }
