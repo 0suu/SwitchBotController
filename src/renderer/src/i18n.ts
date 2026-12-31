@@ -496,6 +496,7 @@ const ja: Dictionary = {
   "Validation failed": "接続の確認に失敗しました。",
   "Retry": "再試行",
   "Open settings": "設定を開く",
+  "Cannot access saved credentials. Check your system permissions or unlock your keychain, then retry.": "保存済みの認証情報にアクセスできません。OSのアクセス権やキーチェーンのロック状態を確認して、再試行してください。",
   "Saved credentials cannot be used. Enter both values or clear them in Settings. If clearing fails, check the settings file contents and permissions, then retry before restarting.": "保存済みの認証情報では接続できません。設定で両方の値を入力するか、認証情報を削除してください。削除に失敗した場合は、設定ファイルの内容とアクセス権を確認し、再起動前にもう一度削除してください。",
   "Credential removal incomplete": "認証情報が一部残っています。現行版と1.1.0の設定ファイルが破損していないか、書き込み権限があるか確認し、再起動前にもう一度消去してください。",
   "Confirmation setting could not be loaded. Commands will require confirmation.": "設定の読み込みに失敗しました。操作の前に確認を求めます。",

@@ -150,6 +150,25 @@ it.each(["success", "failure"])(
   }
 );
 
+it("checks local credentials again before connecting when the OS unlocks", async () => {
+  bridge.credentialStatus = jest.fn().mockResolvedValueOnce("unavailable")
+    .mockResolvedValueOnce("unavailable").mockResolvedValue("ready");
+  try {
+    await start(0);
+    expect(screen.getByText(/unlock/i)).toBeInTheDocument();
+    const retry = () => fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await act(async () => { retry(); });
+    expect(bridge.getDevices).not.toHaveBeenCalled();
+    await act(async () => { retry(); });
+    expect(bridge.credentialStatus).toHaveBeenCalledTimes(3);
+    expect(bridge.getDevices).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Room 0")).toBeInTheDocument();
+    expect(bridge.clearCredentials).not.toHaveBeenCalled();
+  } finally {
+    delete bridge.credentialStatus;
+  }
+});
+
 it("allows incomplete credentials to be cleared but never retries them", async () => {
   bridge.credentialStatus = jest.fn().mockResolvedValue("incomplete");
   try {

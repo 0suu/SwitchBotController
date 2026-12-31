@@ -71,9 +71,13 @@ it("keeps the cleanup guidance and blocks the session after a clear IPC error", 
 it("leaves credential replacement and removal available when the status check rejects", async () => {
   const store = makeStore();
   const original = bridge.credentialStatus;
-  bridge.credentialStatus = jest.fn().mockRejectedValueOnce(new Error("IPC unavailable"));
+  bridge.credentialStatus = jest.fn().mockRejectedValueOnce(new Error("IPC unavailable")).mockResolvedValue("incomplete");
   try {
     await store.dispatch(loadApiCredentials());
+    expect(store.getState().settings).toMatchObject({
+      hasCredentials: true, incompleteCredentials: false, validationError: true,
+    });
+    expect(await store.dispatch(testApiCredentials())).toBe(false);
     expect(store.getState().settings).toMatchObject({
       initialized: true, hasCredentials: false, incompleteCredentials: true, validationError: true,
     });

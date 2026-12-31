@@ -120,18 +120,22 @@ const authenticate = (operation: AuthOperation) => async (dispatch: AppDispatch,
   const deviceListRevision = getState().devices.deviceListRevision;
   dispatch(started());
   try {
-    if (operation === "load") {
-      dispatch(restored(await restorePreferences()));
+    if (operation === "load") dispatch(restored(await restorePreferences()));
+    if (operation === "load" || (operation === "retry" && !current.isTokenValidated)) {
       const bridge = window.switchBotBridge;
       const status = isMockMode ? "ready" : bridge.credentialStatus
-        ? await bridge.credentialStatus().catch(() => "incomplete")
+        ? await bridge.credentialStatus().catch(() => "unavailable")
         : await bridge.hasCredentials() ? "ready" : "none";
-      dispatch(restored({ hasCredentials: status === "ready", incompleteCredentials: status === "incomplete" }));
+      dispatch(restored({ hasCredentials: status === "ready" || status === "unavailable", incompleteCredentials: status === "incomplete" }));
+      if (status === "unavailable") {
+        dispatch(finished({ error: "Cannot access saved credentials. Check your system permissions or unlock your keychain, then retry." }));
+        return false;
+      }
       if (status !== "ready") {
         dispatch(finished(status === "incomplete"
           ? { error: "Saved credentials cannot be used. Enter both values or clear them in Settings. If clearing fails, check the settings file contents and permissions, then retry before restarting." }
           : {}));
-        return true;
+        return operation === "load";
       }
     }
     if (operation === "clear" && !isMockMode) {
