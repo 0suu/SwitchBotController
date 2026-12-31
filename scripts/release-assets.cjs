@@ -169,16 +169,24 @@ function compareAssets(localAssets, release) {
   if (!release || release.draft !== true) fail('The existing release is not a draft.');
   if (!Array.isArray(release.assets)) fail('The existing release has no valid asset list.');
 
+  const localByName = new Map(localAssets.map((asset) => [asset.name.toLowerCase(), asset]));
   const remoteByName = new Map();
+  let starter;
   for (const asset of release.assets) {
     if (!asset || typeof asset.name !== 'string') fail('The release contains an asset without a name.');
     const key = asset.name.toLowerCase();
     if (remoteByName.has(key)) fail(`The release contains duplicate asset names: ${asset.name}`);
-    if (asset.state !== 'uploaded') fail(`The existing release asset is not uploaded: ${asset.name}`);
+    if (asset.state !== 'uploaded') {
+      // A failed GitHub upload can reserve the name with an empty starter.
+      if (asset.state !== 'starter' || asset.size !== 0 || asset.digest != null ||
+          !Number.isSafeInteger(asset.id) || asset.id <= 0 || localByName.get(key)?.name !== asset.name) {
+        fail(`The existing release asset is not uploaded: ${asset.name}`);
+      }
+      starter ??= asset;
+    }
     remoteByName.set(key, asset);
   }
 
-  const localByName = new Map(localAssets.map((asset) => [asset.name.toLowerCase(), asset]));
   for (const remote of release.assets) {
     if (isManagedReleaseAsset(remote.name) && !localByName.has(remote.name.toLowerCase())) {
       fail(`The release contains a stale or unexpected generated asset: ${remote.name}`);
@@ -192,6 +200,7 @@ function compareAssets(localAssets, release) {
       missing.push(local);
       continue;
     }
+    if (remote.state === 'starter') continue;
     if (remote.name !== local.name) fail(`The existing release asset name does not match this build: ${remote.name}`);
     const remoteHash = typeof remote.digest === 'string' && remote.digest.startsWith('sha256:')
       ? remote.digest.slice('sha256:'.length).toLowerCase()
@@ -201,7 +210,7 @@ function compareAssets(localAssets, release) {
       fail(`The existing release asset does not match this build: ${remote.name}`);
     }
   }
-  return missing;
+  return { missing, starter };
 }
 
 async function syncRelease({ version, directory, repository, runGh, verifyOnly = false, expectedDraft }) {
@@ -260,9 +269,19 @@ async function syncRelease({ version, directory, repository, runGh, verifyOnly =
 
   // Recheck between uploads and address the verified draft by ID, not by tag.
   const sent = new Set();
+  const removed = new Set();
   for (;;) {
     const release = await fetchRelease(releaseRef.id);
-    const [asset] = compareAssets(localAssets, release);
+    const { missing, starter } = compareAssets(localAssets, release);
+    if (starter) {
+      // Only recover a previous run. Recheck the draft and all hashes after each removal.
+      if (draftId === 'none' || sent.size || removed.has(starter.name)) fail(`Unfinished upload during sync: ${starter.name}`);
+      const result = await runGh(['api', `repos/${repository}/releases/assets/${starter.id}`, '--method', 'DELETE']);
+      checkedGhResult(result, `Removal of empty starter ${starter.name} (ID ${starter.id})`);
+      removed.add(starter.name);
+      continue;
+    }
+    const [asset] = missing;
     if (!asset) return;
     if (sent.has(asset.name)) fail(`Upload could not be verified: ${asset.name}`);
     const url = `https://uploads.github.com/repos/${repository}/releases/${release.id}/assets?name=${encodeURIComponent(asset.name)}`;

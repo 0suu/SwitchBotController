@@ -78,6 +78,14 @@ function makeFakeGh({ release = null, apiTag = null, listError = false, releaseP
       }
       return { status: 0, stdout: JSON.stringify({ count: 0, matches: [] }), stderr: '' };
     }
+    if (args[2] === '--method' && args[3] === 'DELETE') {
+      assert.equal(currentRelease.draft, true);
+      const index = currentRelease.assets.findIndex(asset => args[1] === `repos/${REPOSITORY}/releases/assets/${asset.id}`);
+      assert.notEqual(index, -1);
+      assert.equal(currentRelease.assets[index].state, 'starter');
+      currentRelease.assets.splice(index, 1);
+      return { status: 0 };
+    }
     if (isUpload(args)) {
       assert.deepEqual(args.slice(2, 7), ['--method', 'POST', '-H', 'Content-Type: application/octet-stream', '--input']);
       assert.equal(currentRelease.draft, true);
@@ -177,6 +185,67 @@ test('a retry keeps assets from an interrupted draft creation and fills only gap
   const uploadedNames = fake.calls.filter(isUpload).map(args => path.basename(args.at(-1)));
   assert.equal(fake.getRelease().assets.length, local.length);
   assert.ok(retainedNames.every((name) => !uploadedNames.includes(name)));
+});
+
+test('a retry replaces only the empty starter left by a failed upload, never during verification', async t => {
+  const directory = await makeFixture(t);
+  const fake = makeFakeGh({ interruptUpload: true });
+  const options = { version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh };
+  await assert.rejects(syncRelease(options), /simulated interruption/);
+  const name = path.basename(fake.calls.filter(isUpload).at(-1).at(-1));
+  const draft = fake.getRelease();
+  const retained = draft.assets.slice();
+  draft.assets.push({ name, id: 91, state: 'starter', size: 0 });
+  fake.calls.length = 0;
+  const expectedDraft = await syncRelease({ ...options, verifyOnly: true });
+  assert.equal(expectedDraft, '42');
+  assert.ok(fake.calls.every(args => !args.includes('--method')));
+  await syncRelease({ ...options, expectedDraft });
+  assert.deepEqual(fake.calls.filter(args => args.includes('DELETE')), [
+    ['api', `repos/${REPOSITORY}/releases/assets/91`, '--method', 'DELETE'],
+  ]);
+  assert.deepEqual(draft.assets.slice(0, 2), retained);
+  assert.equal(draft.assets.length, 7);
+  assert.equal(draft.assets.find(asset => asset.name === name).state, 'uploaded');
+  assert.equal(fake.calls.filter(isUpload).length, 5);
+});
+
+test('an unsafe starter or a conflicting completed file stops recovery before any write', async t => {
+  const directory = await makeFixture(t);
+  const [first, second] = await inspectLocalAssets(directory, VERSION);
+  const starter = { name: first.name, id: 91, state: 'starter', size: 0 };
+  for (const assets of [
+    [{ ...starter, size: 1 }], [{ ...starter, id: 0 }], [{ ...starter, name: 'notes.txt' }],
+    [{ ...starter, digest: 'sha256:abc' }], [starter, { ...starter, id: 92 }],
+    [{ ...starter, name: first.name.toUpperCase() }], [{ ...starter, state: 'uploading' }],
+    [starter, { ...await assetFromPath(second.path), size: 0 }],
+  ]) {
+    const fake = makeFakeGh({ release: { draft: true, prerelease: false, assets } });
+    await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh: fake.runGh }), /not uploaded|does not match|duplicate/);
+    assert.ok(fake.calls.every(args => !args.includes('--method')));
+  }
+});
+
+test('a failed removal, stale response or publication during recovery stops further writes', async t => {
+  const directory = await makeFixture(t);
+  const [first] = await inspectLocalAssets(directory, VERSION);
+  for (const outcome of ['failure', 'stale', 'published']) {
+    const starter = { name: first.name, state: 'starter', size: 0, id: 91 };
+    const release = { draft: true, prerelease: false, assets: [starter] };
+    const fake = makeFakeGh({ release });
+    let deletes = 0;
+    const runGh = async args => {
+      if (!args.includes('DELETE')) return fake.runGh(args);
+      assert.equal(++deletes, 1);
+      if (outcome === 'failure') return { status: 1, stderr: 'access denied' };
+      if (outcome === 'published') release.draft = false;
+      return { status: 0 };
+    };
+    await assert.rejects(syncRelease({ version: VERSION, directory, repository: REPOSITORY, runGh }),
+      /access denied|Unfinished upload during sync|published/);
+    assert.equal(deletes, 1);
+    assert.ok(!fake.calls.some(isUpload));
+  }
 });
 
 test('release list API errors stop before draft creation', async (t) => {
