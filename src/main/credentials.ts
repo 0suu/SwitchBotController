@@ -28,7 +28,13 @@ interface Config {
   protectedCredentials?: string;
   importLegacyCredentials?: boolean;
 }
-export type CredentialStatus = "none" | "incomplete" | "ready";
+export type CredentialStatus = "none" | "incomplete" | "unavailable" | "ready";
+
+class CredentialAccessError extends Error {}
+
+function accessFailed(cause: unknown): never {
+  throw new CredentialAccessError("Cannot access saved credentials", { cause });
+}
 
 export function readLegacyCredentialConfig(readFile: () => string): Record<string, unknown> | undefined {
   let text: string;
@@ -101,7 +107,7 @@ export function createCredentialStore(
       if (typeof config.protectedCredentials !== "string" || !config.protectedCredentials.trim()) {
         throw new Error("Invalid saved credentials");
       }
-      const decrypted = await protection.decrypt(Buffer.from(config.protectedCredentials, "base64"));
+      const decrypted = await protection.decrypt(Buffer.from(config.protectedCredentials, "base64")).catch(accessFailed);
       const value = parseCredentials(JSON.parse(decrypted.result));
       if (request !== generation) throw new Error("Request superseded");
       if (decrypted.shouldReEncrypt) {
@@ -117,7 +123,7 @@ export function createCredentialStore(
       const source = config.importLegacyCredentials === true ? legacy?.read?.() : config;
       if (config.importLegacyCredentials === true || hasCredentialValue(config.apiToken) || hasCredentialValue(config.apiSecret)) {
         const value = parseCredentials({ token: source?.apiToken, secret: source?.apiSecret });
-        await persist(value, request);
+        await persist(value, request).catch(accessFailed);
       }
     }
     return cached;
@@ -142,8 +148,9 @@ export function createCredentialStore(
     try {
       if (await read()) return "ready";
       return legacy?.has() ? "incomplete" : "none";
-    } catch {
+    } catch (error) {
       if (request !== generation) return status();
+      if (error instanceof CredentialAccessError) return "unavailable";
       // Unreadable settings still need an option to clear or replace credentials.
       return "incomplete";
     }

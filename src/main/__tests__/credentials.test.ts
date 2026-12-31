@@ -32,10 +32,9 @@ it("migrates the pair atomically and reads back protected values", async () => {
 it("retries a pending v1.1 import without duplicating plaintext or reviving a cleared account", async () => {
   const disk = { store: { importLegacyCredentials: true, theme: "light" } };
   const old = { has: () => true, read: jest.fn(() => legacy), clear: jest.fn() };
-  const unavailable = createCredentialStore(disk, { ...protect, available: async () => false }, old);
-  expect(await unavailable.status()).toBe("incomplete");
+  const recovered = createCredentialStore(disk, { ...protect, available: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true) }, old);
+  expect(await recovered.status()).toBe("unavailable");
   expect(disk.store).toEqual({ importLegacyCredentials: true, theme: "light" });
-  const recovered = createCredentialStore(disk, protect, old);
   expect(await recovered.status()).toBe("ready");
   expect(disk.store).toEqual({ protectedCredentials: expect.any(String), theme: "light" });
   expect(old.clear).not.toHaveBeenCalled();
@@ -186,13 +185,17 @@ it.each([
   await expect(vault.read()).rejects.toThrow();
 });
 
-it("classifies protected credentials as incomplete when decryption fails", async () => {
-  const vault = createCredentialStore(
-    { store: { protectedCredentials: "invalid-protected-value" } },
-    { ...protect, decrypt: async () => { throw new Error("decrypt failed"); } }
-  );
-  expect(await vault.status()).toBe("incomplete");
+it("retries a locked credential store without replacing the saved pair", async () => {
+  const protectedCredentials = Buffer.from(JSON.stringify(candidate)).toString("base64");
+  const disk = { store: { protectedCredentials } };
+  const decrypt = jest.fn(protect.decrypt).mockRejectedValueOnce(new Error("locked"));
+  const vault = createCredentialStore(disk, { ...protect, decrypt });
+  expect(await vault.status()).toBe("unavailable");
   expect(vault.has()).toBe(true);
+  expect(await vault.status()).toBe("ready");
+  expect(await vault.read()).toEqual(candidate);
+  expect(disk.store).toEqual({ protectedCredentials });
+  expect(decrypt).toHaveBeenCalledTimes(2);
 });
 
 it("keeps a valid saved credential pair retryable after a cloud request fails", async () => {
